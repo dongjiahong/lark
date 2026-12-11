@@ -1,7 +1,9 @@
 APP_NAME    := Lark
 CONFIG_FILE := mygo.config.ts
 BUILD_DIR   := build
-APP_BUNDLE  := $(BUILD_DIR)/$(APP_NAME).app
+ARCH        := $(shell uname -m | sed 's/x86_64/amd64/')
+DIST_DIR    := $(BUILD_DIR)/darwin-$(ARCH)
+APP_BUNDLE  := $(DIST_DIR)/$(APP_NAME).app
 INSTALL_DIR := /Applications
 ICON_PATH   := resources/icon.png
 
@@ -47,7 +49,7 @@ uninstall: ## 从 /Applications 卸载 Lark.app
 	@rm -rf "$(INSTALL_DIR)/$(APP_NAME).app"
 	@echo "Uninstalled $(INSTALL_DIR)/$(APP_NAME).app"
 
-release: ## 发布新版本：更新版本号、检查、打包 zip、提交并打 tag（用法: make release v=0.0.1 [PUSH=1]）
+release: ## 发布新版本：更新版本号、检查、打包 dmg、提交并打 tag（用法: make release v=0.0.1 [PUSH=1]）
 	@test -n "$(VER)" || (echo "Usage: make release v=0.0.1 [PUSH=1]" && exit 1)
 	@if git rev-parse "v$(VER)" >/dev/null 2>&1; then \
 		echo "Error: git tag v$(VER) already exists"; \
@@ -56,14 +58,12 @@ release: ## 发布新版本：更新版本号、检查、打包 zip、提交并�
 	@$(MAKE) version v="$(VER)"
 	@$(MAKE) check
 	@$(MAKE) build
-	@mkdir -p "$(BUILD_DIR)"
-	@ditto -c -k --sequesterRsrc --keepParent "$(APP_BUNDLE)" "$(BUILD_DIR)/$(APP_NAME)-v$(VER)-macos.zip"
 	@git add "$(CONFIG_FILE)"
 	@if ! git diff --cached --quiet; then \
 		git commit -m "chore: release v$(VER)"; \
 	fi
 	@git tag -a "v$(VER)" -m "Release v$(VER)"
-	@echo "Released v$(VER): $(BUILD_DIR)/$(APP_NAME)-v$(VER)-macos.zip"
+	@echo "Released v$(VER): $(DIST_DIR)/lark-$(VER)-$(ARCH).dmg"
 	@if [ "$(PUSH)" = "1" ]; then \
 		git push && git push origin "v$(VER)"; \
 	fi
