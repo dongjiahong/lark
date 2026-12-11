@@ -16,6 +16,8 @@ ARCH="$(uname -m | sed 's/x86_64/amd64/')"
 DIST_DIR="build/darwin-${ARCH}"
 DMG_PATH="${DIST_DIR}/lark-${VER}-${ARCH}.dmg"
 CONFIG_FILE="mygo.config.ts"
+NOTES_FILE=""
+trap 'rm -f "${NOTES_FILE:-}"' EXIT
 
 generate_notes() {
   local target_tag="$1"
@@ -61,9 +63,8 @@ publish_github() {
     make build
   fi
 
-  local notes_file
-  notes_file="$(mktemp)"
-  trap 'rm -f "$notes_file"' EXIT
+  NOTES_FILE="$(mktemp)"
+  local notes_file="$NOTES_FILE"
   generate_notes "$tag" "$notes_file"
 
   echo "Pushing branch and tag ${tag} to origin..."
