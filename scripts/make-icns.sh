@@ -44,7 +44,7 @@ for (name, px) in sizes {
   ctx.setShouldAntialias(true)
   ctx.interpolationQuality = .high
 
-  let inset = s * (100.0 / 1024.0)
+  let inset = s * (56.0 / 1024.0)
   let rect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
   let radius = rect.width * 0.2237
   let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
@@ -52,15 +52,14 @@ for (name, px) in sizes {
   ctx.saveGState()
   let shadow = NSShadow()
   shadow.shadowColor = NSColor(white: 0, alpha: 0.28)
-  shadow.shadowOffset = NSSize(width: 0, height: -s * (12.0 / 1024.0))
-  shadow.shadowBlurRadius = s * (24.0 / 1024.0)
+  shadow.shadowOffset = NSSize(width: 0, height: -s * (10.0 / 1024.0))
+  shadow.shadowBlurRadius = s * (18.0 / 1024.0)
   shadow.set()
-  NSColor.white.setFill()
-  path.fill()
-  ctx.restoreGState()
-
+  ctx.beginTransparencyLayer(auxiliaryInfo: nil)
   path.addClip()
   srcImg.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
+  ctx.endTransparencyLayer()
+  ctx.restoreGState()
   NSGraphicsContext.restoreGraphicsState()
 
   let outData = rep.representation(using: .png, properties: [:])!

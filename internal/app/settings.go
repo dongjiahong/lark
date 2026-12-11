@@ -19,7 +19,7 @@ type settings struct {
 
 func defaultSettings() settings {
 	return settings{
-		Appearance: "system",
+		Appearance: "dark",
 		AppIcon:    "dock-and-menubar",
 		Volume:     0.8,
 		Normalize:  true,
@@ -39,8 +39,8 @@ func loadSettings() settings {
 	if s.Volume < 0 || s.Volume > 1 {
 		s.Volume = 0.8
 	}
-	if s.Appearance != "light" && s.Appearance != "dark" {
-		s.Appearance = "system"
+	if s.Appearance != "light" && s.Appearance != "system" {
+		s.Appearance = "dark"
 	}
 	if s.AppIcon != "menubar" {
 		s.AppIcon = "dock-and-menubar"

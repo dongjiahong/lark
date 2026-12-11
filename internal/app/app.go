@@ -391,8 +391,7 @@ func Run() error {
 			TitleBarStyle:        mygo.TitleBarHidden,
 			TitleBarHeight:       40,
 			TrafficLightPosition: &mygo.Point{X: 16, Y: 16},
-			Vibrancy:             mygo.VibrancySidebar,
-			BackgroundColor:      "light-dark(#fafbfd, #111622)",
+			BackgroundColor:      "light-dark(#f4f7fb, #17263f)",
 			Content:              ui.View(a.mainView),
 		})
 		a.win.OnShow(func() {

@@ -297,7 +297,7 @@ func (a *app) popoverView() {
 			ui.Text(func() string { return clock(a.ps.pos.Get()) }).Style(
 				s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.faint), s.SingleLine(true), s.NoShrink(true),
 			)
-			a.scrubber(&a.popScrub, p.trackBg, p.text, 12).Key("pop-scrub").Style(s.Grow(1))
+			a.scrubber(&a.popScrub, p.trackBg, p.accent, 12).Key("pop-scrub").Style(s.Grow(1))
 			ui.Text(func() string {
 				dur := a.ps.dur.Get()
 				pos := a.ps.pos.Get()
@@ -510,7 +510,7 @@ func (a *app) popoverLyricsPanel() {
 					color := p.muted
 					weight := 400
 					if active {
-						color = p.text
+						color = p.accent
 						weight = 600
 					}
 					ui.Text(line.Text).Style(s.FontSize(12.5), s.FontWeight(weight), s.TextColor(color), s.LineHeight(1.35))
