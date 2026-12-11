@@ -203,6 +203,13 @@ func (s *Source) Played(track music.Track) {
 	}, false)
 }
 
+func (s *Source) RecentTracks() []music.Track {
+	s.mu.RLock()
+	recent := slices.Clone(s.lib.Recent)
+	s.mu.RUnlock()
+	return s.cat.Load().resolve(recent)
+}
+
 func publicPlaylist(p *playlist, cat *catalog) music.Playlist {
 	out := music.Playlist{ID: p.ID, Name: p.Name}
 	for _, id := range p.Tracks {

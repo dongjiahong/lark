@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -89,12 +90,17 @@ func (a *app) syncPlayer() {
 	ps := &a.ps
 	prevTrack := ps.track.Peek()
 	prevPos := ps.pos.Peek()
+	prevErr := ps.err.Peek()
 	tr := pl.Current()
 	ps.track.Set(tr)
 	ps.playing.Set(pl.Playing())
 	ps.loading.Set(pl.Loading())
 	ps.ready.Set(pl.Ready())
-	ps.err.Set(pl.Err())
+	errMsg := pl.Err()
+	ps.err.Set(errMsg)
+	if errMsg != "" && errMsg != prevErr {
+		a.showToast(errMsg)
+	}
 	ps.shuffle.Set(pl.Shuffle())
 	ps.repeat.Set(pl.Repeat())
 	pos := pl.Position()
@@ -143,6 +149,8 @@ type navKind int
 const (
 	navAll navKind = iota
 	navLiked
+	navRecent
+	navQueue
 	navPlaylist
 	navFolder
 	navFolders
@@ -168,24 +176,35 @@ type app struct {
 	libRev      *ui.Signal[int]
 	route       *ui.Signal[navRoute]
 	query       *ui.Signal[string]
+	sortMode    *ui.Signal[int] // 0: 默认, 1: 歌名, 2: 歌手, 3: 时长
 	showLyrics  *ui.Signal[bool]
-	popTab    *ui.Signal[int] // 0: queue, 1: playlists
-	popPinned *ui.Signal[bool]
-	popPanel  *ui.Signal[int] // 0: collapsed, 1: volume, 2: lyrics, 3: queue/playlists
-	toast     *ui.Signal[string]
+	popTab      *ui.Signal[int] // 0: queue, 1: playlists
+	popPinned   *ui.Signal[bool]
+	popPanel    *ui.Signal[int] // 0: collapsed, 1: volume, 2: lyrics, 3: queue/playlists
+	toast         *ui.Signal[string]
+	popToast      *ui.Signal[string]
+	toastTimer    *time.Timer
+	popToastTimer *time.Timer
 
 	volume    *ui.Signal[float64]
 	mutedFrom float64
 
+	sleepMins  *ui.Signal[int]
+	sleepTimer *time.Timer
+
 	mainVisible *ui.Signal[bool]
 	popVisible  *ui.Signal[bool]
+	popHasPos   bool
+	popLastX    float64
+	popLastY    float64
 
 	mainScrub scrubState
 	popScrub  scrubState
 
-	listScroll  *ui.ScrollState
-	lyricScroll *ui.ScrollState
-	popScroll   *ui.ScrollState
+	listScroll      *ui.ScrollState
+	lyricScroll     *ui.ScrollState
+	popScroll       *ui.ScrollState
+	popLyricsScroll *ui.ScrollState
 
 	plDialogOpen *ui.Signal[bool]
 	plDialogID   string
@@ -196,36 +215,67 @@ type app struct {
 	delDialogID   string
 	delDialogName string
 
+	rmFolderDialogOpen *ui.Signal[bool]
+	rmFolderPath       string
+
 	searchBox ui.Element
 	quitting  bool
 }
 
 func newApp() *app {
 	a := &app{
-		pal:           appPalette,
-		ps:            newPlayerState(),
-		settingsRev:   ui.NewSignal(0),
-		libRev:        ui.NewSignal(0),
-		route:         ui.NewSignal(navRoute{kind: navAll}),
-		query:         ui.NewSignal(""),
-		showLyrics:    ui.NewSignal(false),
-		popTab:    ui.NewSignal(0),
-		popPinned: ui.NewSignal(false),
-		popPanel:  ui.NewSignal(0),
-		toast:     ui.NewSignal(""),
-		volume:        ui.NewSignal(0.8),
-		mainVisible:   ui.NewSignal(true),
-		popVisible:    ui.NewSignal(false),
-		listScroll:    ui.NewScrollState(),
-		lyricScroll:   ui.NewScrollState(),
-		popScroll:     ui.NewScrollState(),
-		plDialogOpen:  ui.NewSignal(false),
-		plDialogName:  ui.NewSignal(""),
-		delDialogOpen: ui.NewSignal(false),
+		pal:                appPalette,
+		ps:                 newPlayerState(),
+		settingsRev:        ui.NewSignal(0),
+		libRev:             ui.NewSignal(0),
+		route:              ui.NewSignal(navRoute{kind: navAll}),
+		query:              ui.NewSignal(""),
+		sortMode:           ui.NewSignal(0),
+		showLyrics:         ui.NewSignal(false),
+		popTab:             ui.NewSignal(0),
+		popPinned:          ui.NewSignal(false),
+		popPanel:           ui.NewSignal(0),
+		toast:              ui.NewSignal(""),
+		popToast:           ui.NewSignal(""),
+		volume:             ui.NewSignal(0.8),
+		sleepMins:          ui.NewSignal(0),
+		mainVisible:        ui.NewSignal(true),
+		popVisible:         ui.NewSignal(false),
+		listScroll:         ui.NewScrollState(),
+		lyricScroll:        ui.NewScrollState(),
+		popScroll:          ui.NewScrollState(),
+		popLyricsScroll:    ui.NewScrollState(),
+		plDialogOpen:       ui.NewSignal(false),
+		plDialogName:       ui.NewSignal(""),
+		delDialogOpen:      ui.NewSignal(false),
+		rmFolderDialogOpen: ui.NewSignal(false),
 	}
 	a.mainScrub.init()
 	a.popScrub.init()
 	return a
+}
+
+func (a *app) showToast(msg string) {
+	if msg == "" {
+		return
+	}
+	if a.popVisible.Peek() && !a.mainVisible.Peek() {
+		a.popToast.Set(msg)
+		if a.popToastTimer != nil {
+			a.popToastTimer.Stop()
+		}
+		a.popToastTimer = time.AfterFunc(1800*time.Millisecond, func() {
+			a.post(func() { a.popToast.Set("") })
+		})
+		return
+	}
+	a.toast.Set(msg)
+	if a.toastTimer != nil {
+		a.toastTimer.Stop()
+	}
+	a.toastTimer = time.AfterFunc(1800*time.Millisecond, func() {
+		a.post(func() { a.toast.Set("") })
+	})
 }
 
 func userDataDir(sub string) string {
@@ -258,20 +308,59 @@ func (a *app) showMain() {
 }
 
 // switchToMini hides the full window and opens the compact mini window
-// pinned on the current display so the user can move or keep it around.
+// pinned on the current display (remembering the user's last pinned position).
 func (a *app) switchToMini() {
 	if a.win != nil && a.win.IsVisible() {
 		a.win.Hide()
 		a.mainVisible.Set(false)
 	}
 	a.popPinned.Set(true)
-	a.showPopover(true)
+	a.showPopover(!a.popHasPos)
 }
 
 func (a *app) stepVolume(delta float64) {
 	v := min(1.0, max(0.0, a.volume.Peek()+delta))
 	a.volume.Set(v)
 	a.pl.SetVolume(v)
+	a.showToast(fmt.Sprintf("音量 %d%%", int(v*100+0.5)))
+}
+
+func (a *app) cycleSleepTimer() {
+	if a.sleepTimer != nil {
+		a.sleepTimer.Stop()
+		a.sleepTimer = nil
+	}
+	next := 0
+	switch a.sleepMins.Peek() {
+	case 0:
+		next = 15
+	case 15:
+		next = 30
+	case 30:
+		next = 60
+	default:
+		next = 0
+	}
+	a.sleepMins.Set(next)
+	if next == 0 {
+		a.showToast("已关闭睡眠定时")
+		return
+	}
+	mins := next
+	a.sleepTimer = time.AfterFunc(time.Duration(mins)*time.Minute, func() {
+		a.post(func() {
+			if a.sleepMins.Peek() != mins {
+				return
+			}
+			a.sleepMins.Set(0)
+			a.sleepTimer = nil
+			if a.pl.Playing() {
+				a.pl.TogglePlay()
+			}
+			a.showToast("睡眠定时结束，已暂停播放")
+		})
+	})
+	a.showToast(fmt.Sprintf("睡眠定时：%d 分钟后暂停", mins))
 }
 
 func (a *app) syncDock() {
@@ -298,6 +387,7 @@ func (a *app) addMusicFolders() {
 			a.post(func() {
 				a.local.AddFolders(paths...)
 				bump(a.libRev)
+				a.showToast(fmt.Sprintf("已添加 %d 个音乐文件夹", len(paths)))
 			})
 		}
 	}()
@@ -422,6 +512,9 @@ func Run() error {
 
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.quitting = true
+		if a.sleepTimer != nil {
+			a.sleepTimer.Stop()
+		}
 		a.settings.Volume = a.volume.Peek()
 		a.settings.save()
 		a.saveSession()

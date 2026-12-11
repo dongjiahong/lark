@@ -10,6 +10,12 @@ import (
 	"lark/internal/player"
 )
 
+var (
+	transFast   = &ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}}
+	transFade   = &ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, NonMotion: true}, Opacity: true}
+	transDialog = &ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond}, Opacity: true, Pose: true}
+)
+
 type palette struct {
 	dark      bool
 	bg        style.Color
@@ -27,6 +33,7 @@ type palette struct {
 	accent    style.Color
 	onAccent  style.Color
 	heart     style.Color
+	danger    style.Color
 	cardShade style.Color
 	subtle    style.Color
 }
@@ -47,6 +54,7 @@ var lightPalette = palette{
 	accent:    style.Hex("#d96b34"),
 	onAccent:  style.Hex("#ffffff"),
 	heart:     style.Hex("#e05260"),
+	danger:    style.Hex("#d9384a"),
 	cardShade: style.RGBA(12, 24, 46, 0.16),
 	subtle:    style.RGBA(21, 36, 60, 0.05).Over(style.Hex("#f4f7fb")),
 }
@@ -68,6 +76,7 @@ var darkPalette = palette{
 	accent:    style.Hex("#ff9e5e"),
 	onAccent:  style.Hex("#121e33"),
 	heart:     style.Hex("#ff6b7a"),
+	danger:    style.Hex("#ff6b7a"),
 	cardShade: style.RGBA(4, 10, 22, 0.52),
 	subtle:    style.RGBA(255, 255, 255, 0.075).Over(style.Hex("#17263f")),
 }
@@ -88,6 +97,7 @@ var appPalette = palette{
 	accent:    style.LightDark(lightPalette.accent, darkPalette.accent),
 	onAccent:  style.LightDark(lightPalette.onAccent, darkPalette.onAccent),
 	heart:     style.LightDark(lightPalette.heart, darkPalette.heart),
+	danger:    style.LightDark(lightPalette.danger, darkPalette.danger),
 	cardShade: style.LightDark(lightPalette.cardShade, darkPalette.cardShade),
 	subtle:    style.LightDark(lightPalette.subtle, darkPalette.subtle),
 }
@@ -120,6 +130,7 @@ func iconButton(icon *ui.SVG, size float32, color style.Color, label string) ui.
 		style.Background(style.Transparent),
 		style.Hover(style.Background(style.RGBA(128, 128, 128, 0.13))),
 		style.Pressed(style.Scale(0.90)),
+		ui.Animate(transFast),
 	).FocusRing(false).Label(label)
 	b.Children(func() { ui.Icon(icon).Style(style.Width(size), style.Height(size)) })
 	return b
@@ -134,6 +145,7 @@ func iconButtonDyn(icon func() *ui.SVG, size float32, color func() style.Color, 
 		style.Background(style.Transparent),
 		style.Hover(style.Background(style.RGBA(128, 128, 128, 0.13))),
 		style.Pressed(style.Scale(0.90)),
+		ui.Animate(transFast),
 	).FocusRing(false).Label(label)
 	b.Children(func() { ui.Icon(icon).Style(style.Width(size), style.Height(size)) })
 	return b
@@ -146,6 +158,7 @@ func pillButton(icon *ui.SVG, label string, bg, fg style.Color) ui.Element {
 		style.TextColor(fg), style.Background(bg),
 		style.Hover(style.Opacity(0.9)),
 		style.Pressed(style.Scale(0.96)),
+		ui.Animate(transFast),
 	).FocusRing(false).Label(label)
 	b.Children(func() {
 		if icon != nil {
@@ -201,6 +214,8 @@ func (a *app) cover(url string, px int, size, radius float32) ui.Element {
 			ui.Image(func() ui.ImageSource { return bmp.Get() }).Fit(ui.Cover).Style(
 				style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
 				style.Radius(radius),
+				style.Enter(style.Opacity(0)),
+				ui.Animate(transFade),
 			)
 		})
 	})
@@ -238,7 +253,8 @@ func (st *scrubState) init() {
 }
 
 // scrubber is a sleek, zero-timer progress slider that stays ultra-thin at
-// rest and reveals a tactile thumb on hover or drag.
+// rest and reveals a tactile thumb on hover or drag, inset so the thumb never
+// clips at 0% or 100%.
 func (a *app) scrubber(st *scrubState, track, fill style.Color, height float32) ui.Element {
 	st.init()
 	pl := a.pl
@@ -310,13 +326,16 @@ func (a *app) scrubber(st *scrubState, track, fill style.Color, height float32) 
 		if hot {
 			th = 4.5
 		}
+		const pad = float32(5)
+		x0 := r.X + pad
+		w := max(float32(1), r.W-pad*2)
 		trColor := p.Theme().Resolve(track)
 		flColor := p.Theme().Resolve(fill)
 		y := r.Y + (r.H-th)/2
-		head := r.X + r.W*frac
-		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: th}, trColor, th/2)
-		if head > r.X+0.5 {
-			p.Fill(ui.Rect{X: r.X, Y: y, W: max(th, head-r.X), H: th}, flColor, th/2)
+		head := x0 + w*frac
+		p.Fill(ui.Rect{X: x0, Y: y, W: w, H: th}, trColor, th/2)
+		if head > x0+0.5 {
+			p.Fill(ui.Rect{X: x0, Y: y, W: max(th, head-x0), H: th}, flColor, th/2)
 		}
 		if hot {
 			const k = float32(10)
@@ -336,7 +355,7 @@ func (a *app) transport(primarySize float32) {
 	secIcon := primarySize * 0.41
 	auxIcon := primarySize * 0.36
 
-	ui.Row().Style(style.Gap(primarySize*0.28), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+	ui.Row().Style(style.Gap(primarySize*0.24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		// Shuffle
 		shuf := ui.ButtonBase().Key("shuffle").Style(
 			style.Width(auxBtn), style.Height(auxBtn), style.Radius(999),
@@ -349,7 +368,13 @@ func (a *app) transport(primarySize float32) {
 			}),
 			style.Hover(style.Background(p.hover)),
 			style.Pressed(style.Scale(0.90)),
-		).FocusRing(false).Label("随机播放")
+			ui.Animate(transFast),
+		).FocusRing(false).Label("随机播放").Tooltip(func() string {
+			if a.ps.shuffle.Get() {
+				return "随机播放：已开启"
+			}
+			return "随机播放：已关闭"
+		})
 		shuf.Children(func() {
 			ui.Icon(iconShuffle).Style(
 				style.Width(auxIcon), style.Height(auxIcon),
@@ -370,7 +395,8 @@ func (a *app) transport(primarySize float32) {
 			style.TextColor(p.text),
 			style.Hover(style.Background(p.hover)),
 			style.Pressed(style.Scale(0.90)),
-		).FocusRing(false).Label("上一首")
+			ui.Animate(transFast),
+		).FocusRing(false).Label("上一首").Tooltip("上一首 (⌘←)")
 		prev.Children(func() { ui.Icon(iconPrev).Style(style.Width(secIcon), style.Height(secIcon)) })
 		prev.OnClick(func() { pl.Prev() })
 
@@ -380,10 +406,25 @@ func (a *app) transport(primarySize float32) {
 			style.Align(style.Center), style.Justify(style.Center),
 			style.Background(p.text),
 			style.TextColor(p.bg),
+			style.Opacity(func() float32 {
+				if a.ps.loading.Get() {
+					return 0.65
+				}
+				return 1
+			}),
 			style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: -2, Color: p.cardShade}),
 			style.Hover(style.Opacity(0.88)),
 			style.Pressed(style.Scale(0.92)),
-		).FocusRing(false).Label("播放/暂停")
+			ui.Animate(transFast),
+		).FocusRing(false).Label("播放/暂停").Tooltip(func() string {
+			if a.ps.loading.Get() {
+				return "正在加载音频…"
+			}
+			if a.ps.playing.Get() {
+				return "暂停 (Space)"
+			}
+			return "播放 (Space)"
+		})
 		playBtn.Children(func() {
 			ui.Icon(func() *ui.SVG {
 				if a.ps.playing.Get() {
@@ -409,7 +450,8 @@ func (a *app) transport(primarySize float32) {
 			style.TextColor(p.text),
 			style.Hover(style.Background(p.hover)),
 			style.Pressed(style.Scale(0.90)),
-		).FocusRing(false).Label("下一首")
+			ui.Animate(transFast),
+		).FocusRing(false).Label("下一首").Tooltip("下一首 (⌘→)")
 		next.Children(func() { ui.Icon(iconNext).Style(style.Width(secIcon), style.Height(secIcon)) })
 		next.OnClick(func() { pl.Next() })
 
@@ -425,7 +467,17 @@ func (a *app) transport(primarySize float32) {
 			}),
 			style.Hover(style.Background(p.hover)),
 			style.Pressed(style.Scale(0.90)),
-		).FocusRing(false).Label("循环模式")
+			ui.Animate(transFast),
+		).FocusRing(false).Label("循环模式").Tooltip(func() string {
+			switch a.ps.repeat.Get() {
+			case player.RepeatAll:
+				return "列表循环"
+			case player.RepeatOne:
+				return "单曲循环"
+			default:
+				return "不循环"
+			}
+		})
 		rep.Children(func() {
 			ui.Icon(func() *ui.SVG {
 				if a.ps.repeat.Get() == player.RepeatOne {
@@ -463,14 +515,20 @@ func (a *app) volumeControl(width float32) {
 	p := a.pal
 	hovered := ui.NewSignal(false)
 
-	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 		muteBtn := ui.ButtonBase().Key("mute").Style(
 			style.Width(24), style.Height(24), style.Radius(999),
 			style.Align(style.Center), style.Justify(style.Center),
 			style.TextColor(p.faint),
 			style.Hover(style.Background(p.hover)),
 			style.Pressed(style.Scale(0.90)),
-		).FocusRing(false).Label("静音")
+			ui.Animate(transFast),
+		).FocusRing(false).Label("静音").Tooltip(func() string {
+			if a.volume.Get() == 0 {
+				return "取消静音"
+			}
+			return fmt.Sprintf("静音（当前 %d%%）", int(a.volume.Get()*100+0.5))
+		})
 		muteBtn.Children(func() {
 			ui.Icon(func() *ui.SVG { return volumeIcon(a.volume.Get()) }).Style(style.Width(13.5), style.Height(13.5))
 		})
@@ -479,8 +537,10 @@ func (a *app) volumeControl(width float32) {
 			if v > 0 {
 				a.mutedFrom = v
 				v = 0
+			} else if a.mutedFrom > 0 {
+				v = a.mutedFrom
 			} else {
-				v = max(a.mutedFrom, 0.5)
+				v = 0.5
 			}
 			a.volume.Set(v)
 			a.pl.SetVolume(v)
@@ -500,21 +560,53 @@ func (a *app) volumeControl(width float32) {
 			if hot {
 				th = 4
 			}
+			const pad = float32(4.5)
+			x0 := r.X + pad
+			w := max(float32(1), r.W-pad*2)
 			v := float32(a.volume.Peek())
 			y := r.Y + (r.H-th)/2
-			head := r.X + r.W*v
+			head := x0 + w*v
 			fl := pt.Theme().Resolve(p.volFill)
 			if hot {
 				fl = pt.Theme().Resolve(p.muted)
 			}
-			pt.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: th}, pt.Theme().Resolve(p.trackBg), th/2)
-			if head > r.X+0.5 {
-				pt.Fill(ui.Rect{X: r.X, Y: y, W: max(th, head-r.X), H: th}, fl, th/2)
+			pt.Fill(ui.Rect{X: x0, Y: y, W: w, H: th}, pt.Theme().Resolve(p.trackBg), th/2)
+			if head > x0+0.5 {
+				pt.Fill(ui.Rect{X: x0, Y: y, W: max(th, head-x0), H: th}, fl, th/2)
 			}
 			if hot {
 				const k = float32(9)
 				pt.Fill(ui.Rect{X: head - k/2, Y: r.Y + (r.H-k)/2, W: k, H: k}, fl, k/2)
 			}
+		})
+	})
+}
+
+// toastOverlay renders a compact, non-intrusive floating pill in the
+// bottom-right corner that auto-dismisses without blocking pointer input.
+func (a *app) toastOverlay(msg *ui.Signal[string], bottom float32) {
+	p := a.pal
+	ui.Show(func() bool { return msg.Get() != "" }, func() {
+		ui.Box().Key("compact-toast").Style(
+			style.Position(style.Absolute),
+			style.Right(14),
+			style.Bottom(bottom),
+			style.Padding(5, 11),
+			style.Radius(8),
+			style.Background(p.surface),
+			style.BorderWidth(1),
+			style.BorderColor(p.hairline),
+			style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: -3, Color: p.cardShade}),
+			style.Enter(style.Opacity(0), style.Translate(0, 6)),
+			style.Exit(style.Opacity(0), style.Translate(0, 6)),
+			ui.Animate(transDialog),
+		).IgnoreInput(true).Children(func() {
+			ui.Text(msg.Get).Style(
+				style.FontSize(11.5),
+				style.FontWeight(500),
+				style.TextColor(p.text),
+				style.SingleLine(true),
+			)
 		})
 	})
 }

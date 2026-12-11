@@ -1,8 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -32,12 +34,7 @@ func (a *app) mainView() {
 		return s.Background(p.bg)
 	}))
 
-	ui.Watch(a.toast.Get, func(msg, _ string) {
-		if msg != "" {
-			c.Toast(msg)
-			a.toast.Set("")
-		}
-	})
+
 
 	// Global keyboard shortcuts
 	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
@@ -46,6 +43,14 @@ func (a *app) mainView() {
 	})
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, a.switchToMini)
 	ui.Shortcut(ui.Cmd, ui.KeyL, func() { a.showLyrics.Set(!a.showLyrics.Peek()) })
+	ui.Shortcut(ui.Cmd, ui.KeyU, func() {
+		a.showLyrics.Set(false)
+		if a.route.Peek().kind == navQueue {
+			a.route.Set(navRoute{kind: navAll})
+		} else {
+			a.route.Set(navRoute{kind: navQueue})
+		}
+	})
 	ui.Shortcut(ui.Cmd, ui.KeyRight, func() { a.pl.Next() })
 	ui.Shortcut(ui.Cmd, ui.KeyLeft, func() { a.pl.Prev() })
 	ui.Shortcut(ui.Cmd, ui.KeyUp, func() { a.stepVolume(0.1) })
@@ -53,12 +58,20 @@ func (a *app) mainView() {
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		if a.showLyrics.Peek() {
 			a.showLyrics.Set(false)
+			return
+		}
+		if a.query.Peek() != "" {
+			a.query.Set("")
 		}
 	})
 
 	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
 	root.OnKey(func(ev ui.KeyEvent) bool {
-		if ev.Mods == 0 && ev.Key == ui.KeySpace && !a.searchBox.Focused() && !a.plDialogOpen.Peek() {
+		if ev.Mods == 0 && ev.Key == ui.KeySpace &&
+			!a.searchBox.Focused() &&
+			!a.plDialogOpen.Peek() &&
+			!a.delDialogOpen.Peek() &&
+			!a.rmFolderDialogOpen.Peek() {
 			a.pl.TogglePlay()
 			return true
 		}
@@ -88,12 +101,12 @@ func (a *app) mainView() {
 					s.Height(topStripH), s.NoShrink(true), s.Padding(0, 14, 0, 18), s.Align(s.Center), s.Gap(8),
 				).DragWindow().Children(func() {
 					ui.Text(func() string { return a.currentViewTitle() }).Style(
-						s.FontSize(14), s.FontWeight(700), s.SingleLine(true), s.Grow(1),
-					)
+						s.FontSize(14), s.FontWeight(700), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+					).TooltipTruncated()
 					ui.Dynamic(func() {
 						a.libRev.Get()
 						if a.local.Scanning() {
-							ui.Text("扫描曲库中…").Style(s.FontSize(11.5), s.TextColor(p.muted))
+							ui.Text("扫描曲库中…").Style(s.FontSize(11.5), s.TextColor(p.muted), s.NoShrink(true))
 						}
 					})
 					iconButton(iconMini, 15, p.muted, "切换到迷你小窗").Key("to-mini").Tooltip("切换到迷你小窗 (⌘⇧M)").OnClick(a.switchToMini)
@@ -112,14 +125,17 @@ func (a *app) mainView() {
 				a.bottomBar()
 			})
 		})
+		a.toastOverlay(a.toast, playerBarH+12)
 	})
 
 	a.playlistDialog()
 	a.deleteDialog()
+	a.rmFolderDialog()
 }
 
 func (a *app) currentViewTitle() string {
 	a.libRev.Get()
+	a.ps.queueRev.Get()
 	if a.showLyrics.Get() {
 		if tr := a.ps.track.Get(); tr != nil {
 			return tr.Name
@@ -135,6 +151,11 @@ func (a *app) currentViewTitle() string {
 		return fmt.Sprintf("全部歌曲 (%d)", a.local.TrackCount())
 	case navLiked:
 		return fmt.Sprintf("我的最爱 (%d)", len(a.local.LikedTracks()))
+	case navRecent:
+		return fmt.Sprintf("最近播放 (%d)", len(a.local.RecentTracks()))
+	case navQueue:
+		order, _ := a.pl.PlayOrder()
+		return fmt.Sprintf("待播清单 (%d)", len(order))
 	case navPlaylist:
 		if pl, err := a.local.Playlist(r.id); err == nil {
 			return fmt.Sprintf("%s (%d)", pl.Name, len(pl.Tracks))
@@ -148,12 +169,24 @@ func (a *app) currentViewTitle() string {
 	return "Lark"
 }
 
+func appearanceLabel(mode string) string {
+	switch mode {
+	case "dark":
+		return "深色"
+	case "light":
+		return "浅色"
+	default:
+		return "跟随系统"
+	}
+}
+
 func (a *app) sidebarView() {
 	p := a.pal
 	tb := ui.Current().TitleBar()
+	searchFocused := ui.NewSignal(false)
 
 	ui.Column().Style(
-		s.Width(s.Fill), s.Height(s.Fill), s.Gap(4),
+		s.Width(s.Fill), s.Height(s.Fill), s.Gap(3),
 		s.Dynamic(func() s.Attr {
 			top := float32(14)
 			if tb.Get().Left > 0 {
@@ -162,30 +195,56 @@ func (a *app) sidebarView() {
 			return s.Padding(top, 10, 10, 10)
 		}),
 	).DragWindow().Children(func() {
-		// Search field
+		// Search field (flow layout with focus ring & clear button)
 		ui.Row().Style(
 			s.Height(30), s.Radius(8), s.Background(p.hover),
-			s.BorderWidth(1), s.BorderColor(p.hairline), s.Align(s.Center), s.Margin(0, 0, 6, 0),
+			s.Padding(0, 6, 0, 8), s.Gap(6),
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color {
+				if searchFocused.Get() {
+					return p.accent.Alpha(0.65)
+				}
+				return p.hairline
+			}),
+			s.Align(s.Center), s.Margin(0, 0, 6, 0),
+			ui.Animate(transFast),
 		).Children(func() {
+			ui.Icon(iconSearch).Style(s.Width(13), s.Height(13), s.NoShrink(true), s.TextColor(func() s.Color {
+				if searchFocused.Get() {
+					return p.accent
+				}
+				return p.muted
+			}))
 			ui.TextInputBase(a.query).
 				Placeholder("搜索歌曲 / 歌手…").
 				Key("main-search").
 				Ref(&a.searchBox).
-				Style(s.Grow(1), s.MinWidth(0), s.PaddingStart(28), s.PaddingEnd(8), s.FontSize(12.5))
-			ui.Icon(iconSearch).Style(
-				s.Width(13), s.Height(13), s.TextColor(p.muted),
-				s.Position(s.Absolute), s.Left(8), s.Top(8),
-			).IgnoreInput(true)
+				OnFocus(func(in bool) { searchFocused.Set(in) }).
+				Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5))
+			ui.Show(func() bool { return a.query.Get() != "" }, func() {
+				clearBtn := ui.ButtonBase().Key("search-clear").Style(
+					s.Width(18), s.Height(18), s.Radius(999), s.NoShrink(true),
+					s.Align(s.Center), s.Justify(s.Center),
+					s.TextColor(p.muted),
+					s.Hover(s.Background(p.press), s.TextColor(p.text)),
+					s.Enter(s.Opacity(0)),
+					ui.Animate(transFade),
+				).FocusRing(false).Label("清空搜索").Tooltip("清空搜索 (Esc)")
+				clearBtn.Children(func() { ui.Icon(iconX).Style(s.Width(10.5), s.Height(10.5)) })
+				clearBtn.OnClick(func() { a.query.Set("") })
+			})
 		})
 
 		// Primary navigation
-		a.navButton(iconNote, "全部歌曲", navRoute{kind: navAll})
-		a.navButton(iconHeart, "我的最爱", navRoute{kind: navLiked})
+		a.navButton(iconNote, "全部歌曲", 0, navRoute{kind: navAll})
+		a.navButton(iconHeart, "我的最爱", 0, navRoute{kind: navLiked})
+		a.navButton(iconHistory, "最近播放", 0, navRoute{kind: navRecent})
+		a.navButton(iconQueue, "待播清单", 0, navRoute{kind: navQueue})
 
 		// Playlists section header
-		ui.Row().Style(s.Align(s.Center), s.Margin(12, 2, 2, 6)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Margin(10, 2, 2, 6)).Children(func() {
 			ui.Text("播放列表").Style(s.FontSize(11), s.FontWeight(600), s.TextColor(p.faint), s.Grow(1))
-			iconButton(iconPlus, 13, p.muted, "新建播放列表").Key("new-pl").Style(s.Width(24), s.Height(24)).OnClick(func() {
+			iconButton(iconPlus, 13, p.muted, "新建播放列表").Key("new-pl").Tooltip("新建播放列表").Style(s.Width(24), s.Height(24)).OnClick(func() {
 				a.openCreatePlaylist("")
 			})
 		})
@@ -202,7 +261,7 @@ func (a *app) sidebarView() {
 				for _, pl := range pls {
 					pl := pl
 					r := navRoute{kind: navPlaylist, id: pl.ID}
-					b := a.navButton(iconPlaylist, pl.Name, r)
+					b := a.navButton(iconPlaylist, pl.Name, pl.TrackCount, r)
 					b.ContextMenu(func(m *ui.Menu) {
 						m.Item("重命名…").OnClick(func() { a.openRenamePlaylist(pl) })
 						m.Separator()
@@ -212,22 +271,94 @@ func (a *app) sidebarView() {
 			})
 		})
 
-		// Footer: Folders + Appearance toggle
-		ui.Box().Style(s.Height(1), s.Background(p.hairline), s.Margin(4, 0))
-		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-			a.navButton(iconFolder, "音乐文件夹", navRoute{kind: navFolders}).Style(s.Grow(1))
+		// Footer: Folders + Utility toggles (Normalize / Sleep Timer / Appearance)
+		ui.Box().Style(s.Height(1), s.Background(p.hairline), s.Margin(4, 0, 2, 0))
+		a.navButton(iconFolder, "音乐文件夹", 0, navRoute{kind: navFolders})
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(2, 2, 0, 2)).Children(func() {
+			// Normalize (ReplayGain) toggle
+			iconButtonDyn(
+				func() *ui.SVG { return iconEqualizer },
+				13.5,
+				func() s.Color {
+					a.settingsRev.Get()
+					if a.settings.Normalize {
+						return p.accent
+					}
+					return p.muted
+				},
+				func() string { return "音量均衡" },
+			).Key("norm-toggle").Style(s.Width(28), s.Height(28)).Tooltip(func() string {
+				a.settingsRev.Get()
+				if a.settings.Normalize {
+					return "音量均衡 (ReplayGain)：已开启"
+				}
+				return "音量均衡 (ReplayGain)：已关闭"
+			}).OnClick(func() {
+				a.settings.Normalize = !a.settings.Normalize
+				a.settings.save()
+				bump(a.settingsRev)
+				a.pl.SetVolume(a.volume.Peek())
+				if a.settings.Normalize {
+					a.showToast("已开启音量均衡")
+				} else {
+					a.showToast("已关闭音量均衡")
+				}
+			})
+
+			// Sleep timer toggle (0 / 15 / 30 / 60 min)
+			sleepBtn := ui.ButtonBase().Key("sleep-timer").Style(
+				s.Height(28), s.Padding(0, 8), s.Radius(999), s.Gap(4),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Background(func() s.Color {
+					if a.sleepMins.Get() > 0 {
+						return p.accent.Alpha(0.14)
+					}
+					return s.Transparent
+				}),
+				s.Hover(s.Background(p.hover)),
+				s.Pressed(s.Scale(0.92)),
+				ui.Animate(transFast),
+			).FocusRing(false).Label("睡眠定时").Tooltip(func() string {
+				if m := a.sleepMins.Get(); m > 0 {
+					return fmt.Sprintf("睡眠定时：%d 分钟后暂停（点击切换）", m)
+				}
+				return "睡眠定时：关闭（点击设为 15/30/60 分钟）"
+			})
+			sleepBtn.Children(func() {
+				ui.Icon(iconTimer).Style(s.Width(13.5), s.Height(13.5), s.TextColor(func() s.Color {
+					if a.sleepMins.Get() > 0 {
+						return p.accent
+					}
+					return p.muted
+				}))
+				ui.Show(func() bool { return a.sleepMins.Get() > 0 }, func() {
+					ui.Text(func() string { return fmt.Sprintf("%dm", a.sleepMins.Get()) }).Style(
+						s.FontSize(10.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.accent), s.SingleLine(true),
+					)
+				})
+			})
+			sleepBtn.OnClick(a.cycleSleepTimer)
+
+			// 3-state Appearance toggle (system / dark / light)
 			iconButtonDyn(
 				func() *ui.SVG {
 					a.settingsRev.Get()
-					if a.settings.Appearance == "dark" {
+					switch a.settings.Appearance {
+					case "dark":
 						return iconMoon
+					case "light":
+						return iconSun
+					default:
+						return iconMonitor
 					}
-					return iconSun
 				},
-				14,
+				13.5,
 				func() s.Color { return p.muted },
-				func() string { return "切换浅色/深色外观" },
-			).Key("theme-toggle").OnClick(func() {
+				func() string { return "切换外观" },
+			).Key("theme-toggle").Style(s.Width(28), s.Height(28)).Tooltip(func() string {
+				a.settingsRev.Get()
+				return "外观：" + appearanceLabel(a.settings.Appearance) + "（点击切换）"
+			}).OnClick(func() {
 				switch a.settings.Appearance {
 				case "system":
 					a.settings.Appearance = "dark"
@@ -239,18 +370,19 @@ func (a *app) sidebarView() {
 				a.settings.save()
 				a.settings.applyAppearance()
 				bump(a.settingsRev)
+				a.showToast("外观已切换为「" + appearanceLabel(a.settings.Appearance) + "」")
 			})
 		})
 	})
 }
 
-func (a *app) navButton(icon *ui.SVG, label string, target navRoute) ui.Element {
+func (a *app) navButton(icon *ui.SVG, label string, badge int, target navRoute) ui.Element {
 	p := a.pal
 	selected := ui.NewMemo(func() bool {
 		return !a.showLyrics.Get() && strings.TrimSpace(a.query.Get()) == "" && a.route.Get() == target
 	})
 	b := ui.ButtonBase().Key(fmt.Sprintf("nav-%d-%s", target.kind, target.id)).Style(
-		s.Height(32), s.Padding(0, 8), s.Gap(8), s.Radius(8),
+		s.Height(31), s.Padding(0, 8), s.Gap(8), s.Radius(8),
 		s.Align(s.Center), s.Justify(s.Start),
 		s.Background(func() s.Color {
 			if selected.Get() {
@@ -259,15 +391,19 @@ func (a *app) navButton(icon *ui.SVG, label string, target navRoute) ui.Element 
 			return s.Transparent
 		}),
 		s.Hover(s.Background(p.hover)),
+		ui.Animate(transFast),
 	).FocusRing(false).Label(label)
 	b.Children(func() {
-		ui.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(func() s.Color {
+		ui.Icon(icon).Style(s.Width(14.5), s.Height(14.5), s.NoShrink(true), s.TextColor(func() s.Color {
 			if selected.Get() {
 				return p.accent
 			}
 			return p.muted
 		}))
-		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0)).TooltipTruncated()
+		if badge > 0 {
+			ui.Textf("%d", badge).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.faint), s.NoShrink(true))
+		}
 	})
 	b.OnClick(func() {
 		a.showLyrics.Set(false)
@@ -285,7 +421,7 @@ func (a *app) contentView() {
 
 		if q != "" {
 			tracks := a.local.SearchTracks(q)
-			a.trackListView(tracks, "", "没有匹配的本地歌曲")
+			a.trackListView(tracks, "", "没有匹配的本地歌曲", true)
 			return
 		}
 
@@ -297,19 +433,49 @@ func (a *app) contentView() {
 				a.emptyLibraryView()
 				return
 			}
-			a.trackListView(a.local.AllTracks(), "", "当前文件夹中没有可播放的音频文件")
+			a.trackListView(a.local.AllTracks(), "", "当前文件夹中没有可播放的音频文件", true)
 		case navLiked:
-			a.trackListView(a.local.LikedTracks(), "", "还没有喜欢的歌曲，点一下红心即可收藏")
+			a.trackListView(a.local.LikedTracks(), "", "还没有喜欢的歌曲，点一下红心即可收藏", true)
+		case navRecent:
+			a.trackListView(a.local.RecentTracks(), "", "还没有播放记录，先放一首歌听听吧", false)
+		case navQueue:
+			a.queueListView()
 		case navPlaylist:
 			pl, err := a.local.Playlist(r.id)
 			if err != nil {
 				a.emptyHintView("播放列表不存在")
 				return
 			}
-			a.trackListView(pl.Tracks, pl.ID, "这个播放列表还是空的，在任意歌曲上右键即可加入")
+			a.trackListView(pl.Tracks, pl.ID, "这个播放列表还是空的，在任意歌曲上右键即可加入", true)
 		case navFolder:
-			a.trackListView(a.local.TracksInFolder(r.id), "", "该文件夹下暂无音频文件")
+			a.trackListView(a.local.TracksInFolder(r.id), "", "该文件夹下暂无音频文件", true)
 		}
+	})
+}
+
+func (a *app) queueListView() {
+	a.ps.queueRev.Get()
+	q := a.pl.Queue()
+	order, _ := a.pl.PlayOrder()
+	if len(q) == 0 || len(order) == 0 {
+		a.emptyHintView("待播清单为空，从曲库或歌单中点播一首歌开始")
+		return
+	}
+	ordered := make([]music.Track, 0, len(order))
+	for _, qi := range order {
+		if qi >= 0 && qi < len(q) {
+			ordered = append(ordered, q[qi])
+		}
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		l := ui.List(ordered, func(t music.Track) string { return t.ID }, func(t music.Track, row ui.ListRow) {
+			pos := row.Index()
+			qIdx := order[pos]
+			a.trackRowViewWithAction(ordered, pos, "", func() {
+				a.pl.Jump(qIdx)
+			})
+		}).Style(s.Grow(1), s.Padding(4, 12, 12, 12))
+		l.Key(fmt.Sprintf("queue-list-%d-%d", len(ordered), a.ps.queueRev.Peek())).TrackScroll(a.listScroll)
 	})
 }
 
@@ -333,7 +499,7 @@ func (a *app) emptyLibraryView() {
 
 func (a *app) emptyHintView(msg string) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
-		ui.Text(msg).Style(s.FontSize(13), s.TextColor(a.pal.muted))
+		ui.Text(msg).Style(s.FontSize(13), s.TextColor(a.pal.muted), s.TextAlign(s.Center))
 	})
 }
 
@@ -343,7 +509,10 @@ func (a *app) foldersView() {
 	ui.ScrollView().Key("folders-view").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(8, 18, 20, 18), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			pillButton(iconPlus, "添加文件夹", p.accent, p.onAccent).Key("add-folder").OnClick(a.addMusicFolders)
-			pillButton(iconRefresh, "重新扫描", p.subtle, p.text).Key("rescan").OnClick(func() { a.local.Rescan() })
+			pillButton(iconRefresh, "重新扫描", p.subtle, p.text).Key("rescan").OnClick(func() {
+				a.local.Rescan()
+				a.showToast("正在重新扫描曲库…")
+			})
 			ui.Spacer()
 			ui.Textf("共 %d 首本地音频", a.local.TrackCount()).Style(s.FontSize(12), s.TextColor(p.muted))
 		})
@@ -358,31 +527,73 @@ func (a *app) foldersView() {
 				s.Padding(10, 12), s.Radius(10), s.Background(p.hover), s.Align(s.Center), s.Gap(10),
 			)
 			row.Children(func() {
-				ui.Icon(iconFolder).Style(s.Width(18), s.Height(18), s.TextColor(p.accent))
+				ui.Icon(iconFolder).Style(s.Width(18), s.Height(18), s.NoShrink(true), s.TextColor(p.accent))
 				info := ui.ButtonBase().Style(
 					s.Grow(1), s.MinWidth(0), s.Direction(s.Vertical), s.Align(s.Start), s.Gap(2),
 				).FocusRing(false)
 				info.Children(func() {
-					ui.Text(filepath.Base(dir)).Style(s.FontSize(13.5), s.FontWeight(600), s.SingleLine(true))
-					ui.Text(fmt.Sprintf("%s · %d 首", dir, count)).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true))
+					ui.Text(filepath.Base(dir)).Style(s.FontSize(13.5), s.FontWeight(600), s.SingleLine(true)).TooltipTruncated()
+					ui.Text(fmt.Sprintf("%s · %d 首", dir, count)).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true)).TooltipTruncated()
 				})
 				info.OnClick(func() { a.route.Set(navRoute{kind: navFolder, id: dir}) })
 
-				iconButton(iconTrash, 14, p.muted, "移除文件夹").Key("rm-"+dir).OnClick(func() {
-					a.local.RemoveFolder(dir)
-					bump(a.libRev)
+				iconButton(iconTrash, 14, p.muted, "移除文件夹").Key("rm-"+dir).Tooltip("移除文件夹").OnClick(func() {
+					a.rmFolderPath = dir
+					a.rmFolderDialogOpen.Set(true)
 				})
 			})
 		}
 	})
 }
 
-func (a *app) trackListView(tracks []music.Track, playlistID, emptyMsg string) {
+func sortModeLabel(mode int) string {
+	switch mode {
+	case 1:
+		return "按歌名"
+	case 2:
+		return "按歌手"
+	case 3:
+		return "按时长"
+	default:
+		return "默认排序"
+	}
+}
+
+func sortTracks(in []music.Track, mode int) []music.Track {
+	if mode == 0 || len(in) <= 1 {
+		return in
+	}
+	out := slices.Clone(in)
+	slices.SortStableFunc(out, func(a, b music.Track) int {
+		switch mode {
+		case 1:
+			return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		case 2:
+			if c := cmp.Compare(strings.ToLower(a.ArtistNames()), strings.ToLower(b.ArtistNames())); c != 0 {
+				return c
+			}
+			return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		case 3:
+			return cmp.Compare(a.Duration, b.Duration)
+		default:
+			return 0
+		}
+	})
+	return out
+}
+
+func (a *app) trackListView(tracks []music.Track, playlistID, emptyMsg string, allowSort bool) {
 	p := a.pal
 	if len(tracks) == 0 {
 		a.emptyHintView(emptyMsg)
 		return
 	}
+	mode := 0
+	if allowSort {
+		mode = a.sortMode.Get()
+	}
+	shown := sortTracks(tracks, mode)
+
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		// Quick action header
 		ui.Row().Style(s.Padding(2, 18, 8, 18), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -390,24 +601,34 @@ func (a *app) trackListView(tracks []music.Track, playlistID, emptyMsg string) {
 				if a.pl.Shuffle() {
 					a.pl.ToggleShuffle()
 				}
-				a.pl.PlayQueue(tracks, 0)
+				a.pl.PlayQueue(shown, 0)
 			})
 			pillButton(iconShuffle, "随机播放", p.subtle, p.text).Key("shuffle-all").OnClick(func() {
-				a.pl.PlayShuffled(tracks)
+				a.pl.PlayShuffled(shown)
 			})
+			if allowSort {
+				ui.Spacer()
+				pillButton(iconSort, sortModeLabel(mode), p.subtle, p.muted).Key("sort-btn").Tooltip("切换列表排序方式").OnClick(func() {
+					a.sortMode.Set((a.sortMode.Peek() + 1) % 4)
+				})
+			}
 		})
 
-		l := ui.List(tracks, func(t music.Track) string { return t.ID }, func(t music.Track, row ui.ListRow) {
-			a.trackRowView(tracks, row.Index(), playlistID)
+		l := ui.List(shown, func(t music.Track) string { return t.ID }, func(t music.Track, row ui.ListRow) {
+			idx := row.Index()
+			a.trackRowViewWithAction(shown, idx, playlistID, func() {
+				a.pl.PlayTrack(shown, idx)
+			})
 		}).Style(s.Grow(1), s.Padding(0, 12, 12, 12))
-		l.Key(fmt.Sprintf("list-%d-%s-%d", a.route.Peek().kind, playlistID, len(tracks))).TrackScroll(a.listScroll)
+		l.Key(fmt.Sprintf("list-%d-%s-%d-%d", a.route.Peek().kind, playlistID, mode, len(shown))).TrackScroll(a.listScroll)
 	})
 }
 
-func (a *app) trackRowView(tracks []music.Track, i int, playlistID string) {
+func (a *app) trackRowViewWithAction(tracks []music.Track, i int, playlistID string, onPlay func()) {
 	p := a.pal
 	tr := tracks[i]
 	isCur := ui.NewMemo(func() bool { return sameTrack(a.ps.track.Get(), &tr) })
+	rowHovered := ui.NewSignal(false)
 
 	row := ui.ButtonBase().Key(tr.ID).Style(
 		s.Height(48), s.Padding(0, 10), s.Gap(10), s.Radius(8), s.Align(s.Center),
@@ -418,18 +639,27 @@ func (a *app) trackRowView(tracks []music.Track, i int, playlistID string) {
 			return s.Transparent
 		}),
 		s.Hover(s.Background(p.hover)),
+		ui.Animate(transFast),
 	).FocusRing(false).Label(tr.Name).ContextMenu(a.trackContextMenu(&tr, playlistID))
+	row.OnHover(func(in bool) { rowHovered.Set(in) })
 
 	row.Children(func() {
-		ui.Textf("%d", i+1).Style(
-			s.Width(24), s.FontSize(12), s.FontFeatures("tnum"), s.TextAlign(s.End),
-			s.TextColor(func() s.Color {
-				if isCur.Get() {
-					return p.accent
-				}
-				return p.faint
-			}),
-		)
+		// Index or Playing/Paused indicator
+		ui.Box().Style(s.Width(24), s.NoShrink(true), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+			ui.Show(isCur, func() {
+				ui.Icon(func() *ui.SVG {
+					if a.ps.playing.Get() {
+						return iconPlay
+					}
+					return iconPause
+				}).Style(s.Width(11.5), s.Height(11.5), s.TextColor(p.accent))
+			}, func() {
+				ui.Textf("%d", i+1).Style(
+					s.FontSize(12), s.FontFeatures("tnum"), s.TextAlign(s.End), s.TextColor(p.faint),
+				)
+			})
+		})
+
 		a.cover(tr.Album.ImageURL, 80, 34, 6)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(tr.Name).Style(
@@ -440,7 +670,7 @@ func (a *app) trackRowView(tracks []music.Track, i int, playlistID string) {
 					}
 					return p.text
 				}),
-			)
+			).TooltipTruncated()
 			sub := tr.ArtistNames()
 			if tr.Album.Name != "" {
 				if sub != "" {
@@ -454,12 +684,10 @@ func (a *app) trackRowView(tracks []music.Track, i int, playlistID string) {
 			}
 			ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true))
 		})
-		a.likeButton(&tr, 14)
+		a.likeButtonConditional(&tr, 14, rowHovered)
 		ui.Text(clock(tr.Length())).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.faint), s.MinWidth(44), s.TextAlign(s.End), s.SingleLine(true), s.NoShrink(true))
 	})
-	row.OnClick(func() {
-		a.pl.PlayTrack(tracks, i)
-	})
+	row.OnClick(onPlay)
 }
 
 func (a *app) trackContextMenu(tr *music.Track, currentPlaylistID string) func(m *ui.Menu) {
@@ -470,15 +698,20 @@ func (a *app) trackContextMenu(tr *music.Track, currentPlaylistID string) func(m
 			likeLabel = "取消喜欢"
 		}
 		m.Item(likeLabel).OnClick(func() {
-			a.local.ToggleLike(t.ID)
+			liked := a.local.ToggleLike(t.ID)
 			bump(a.libRev)
+			if liked {
+				a.showToast("已加入我的最爱")
+			} else {
+				a.showToast("已取消喜欢")
+			}
 		})
 		m.Separator()
 		for _, pl := range a.local.Playlists() {
 			pl := pl
 			m.Item("添加到「" + pl.Name + "」").OnClick(func() {
 				if err := a.local.AddToPlaylist(pl.ID, t.ID); err == nil {
-					a.toast.Set("已添加到「" + pl.Name + "」")
+					a.showToast("已添加到「" + pl.Name + "」")
 					bump(a.libRev)
 				}
 			})
@@ -503,6 +736,10 @@ func (a *app) trackContextMenu(tr *music.Track, currentPlaylistID string) func(m
 }
 
 func (a *app) likeButton(tr *music.Track, size float32) ui.Element {
+	return a.likeButtonConditional(tr, size, nil)
+}
+
+func (a *app) likeButtonConditional(tr *music.Track, size float32, hoverShow *ui.Signal[bool]) ui.Element {
 	id := tr.ID
 	p := a.pal
 	liked := ui.NewMemo(func() bool {
@@ -523,8 +760,21 @@ func (a *app) likeButton(tr *music.Track, size float32) ui.Element {
 			}
 			return p.faint
 		},
-		func() string { return "喜欢" },
+		func() string {
+			if liked.Get() {
+				return "取消喜欢"
+			}
+			return "喜欢"
+		},
 	)
+	if hoverShow != nil {
+		b.Style(s.Opacity(func() float32 {
+			if liked.Get() || hoverShow.Get() {
+				return 1
+			}
+			return 0
+		}), ui.Animate(transFade))
+	}
 	b.OnClick(func() {
 		a.local.ToggleLike(id)
 		bump(a.libRev)
@@ -556,40 +806,64 @@ func (a *app) lyricsView() {
 			})
 		})
 
-		// Right: Synced clickable lyrics
+		// Right: Synced clickable lyrics with smooth auto-scroll and zero full-list rebuilds
 		ui.ScrollView().Key("lyrics-scroll-"+tr.ID).TrackScroll(a.lyricScroll).Style(
-			s.Grow(1), s.Padding(24, 8, 48, 8), s.Gap(8),
+			s.Grow(1), s.Padding(64, 8, 96, 8), s.Gap(8),
 		).Children(func() {
 			ui.Dynamic(func() {
 				a.ps.lyricsRev.Get()
 				lines, loaded := a.pl.Lyrics()
 				if !loaded {
-					ui.Text("正在读取歌词…").Style(s.FontSize(13), s.TextColor(p.muted))
+					ui.Column().Style(s.Width(s.Fill), s.Padding(60, 12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Text("正在读取歌词…").Style(s.FontSize(13), s.TextColor(p.muted))
+					})
 					return
 				}
 				if len(lines) == 0 {
-					ui.Text("暂无同步歌词（支持同目录 .lrc 或内嵌 LRC 标签）").Style(s.FontSize(13), s.TextColor(p.muted))
+					ui.Column().Style(s.Width(s.Fill), s.Padding(60, 12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Text("暂无同步歌词（支持同目录 .lrc 或内嵌 LRC 标签）").Style(s.FontSize(13), s.TextColor(p.muted), s.TextAlign(s.Center))
+					})
 					return
 				}
-				curIdx := a.ps.lyricIdx.Get()
+
+				lineEls := make([]ui.Element, len(lines))
 				for i, line := range lines {
+					idx := i
 					line := line
-					active := i == curIdx
-					btn := ui.ButtonBase().Key(fmt.Sprintf("lrc-%d", i)).Style(
-						s.Padding(6, 10), s.Radius(8), s.Justify(s.Start),
+					btn := ui.ButtonBase().Key(fmt.Sprintf("lrc-%d", idx)).Ref(&lineEls[idx]).Style(
+						s.Padding(7, 12), s.Radius(8), s.Justify(s.Start),
 						s.Hover(s.Background(p.hover)),
+						ui.Animate(transFast),
 					).FocusRing(false)
 					btn.Children(func() {
 						ui.Column().Style(s.Gap(2)).Children(func() {
-							color := p.muted
-							weight := 400
-							sz := float32(14.5)
-							if active {
-								color = p.accent
-								weight = 700
-								sz = 16
-							}
-							ui.Text(line.Text).Style(s.FontSize(sz), s.FontWeight(weight), s.TextColor(color), s.LineHeight(1.4))
+							ui.Text(line.Text).Style(
+								s.FontSize(func() float32 {
+									if a.ps.lyricIdx.Get() == idx {
+										return 17
+									}
+									return 14.5
+								}),
+								s.FontWeight(func() s.Weight {
+									if a.ps.lyricIdx.Get() == idx {
+										return 700
+									}
+									return 400
+								}),
+								s.TextColor(func() s.Color {
+									cur := a.ps.lyricIdx.Get()
+									switch {
+									case cur == idx:
+										return p.accent
+									case cur > idx:
+										return p.faint
+									default:
+										return p.muted
+									}
+								}),
+								s.LineHeight(1.45),
+								ui.Animate(transFast),
+							)
 							if line.Translation != "" {
 								ui.Text(line.Translation).Style(s.FontSize(12), s.TextColor(p.faint))
 							}
@@ -597,6 +871,15 @@ func (a *app) lyricsView() {
 					})
 					btn.OnClick(func() { a.pl.Seek(line.At) })
 				}
+
+				ui.Watch(a.ps.lyricIdx.Get, func(idx, _ int) {
+					if idx >= 0 && idx < len(lineEls) && !a.lyricScroll.Scrolling() {
+						lineEls[idx].ScrollIntoView(ui.ScrollIntoViewOptions{
+							Align:     s.Center,
+							Animation: &ui.Smooth,
+						})
+					}
+				})
 			})
 		})
 	})
@@ -605,52 +888,61 @@ func (a *app) lyricsView() {
 func (a *app) bottomBar() {
 	p := a.pal
 	ui.Row().Style(
-		s.Height(playerBarH), s.NoShrink(true), s.Padding(0, 16), s.Gap(14), s.Align(s.Center),
+		s.Height(playerBarH), s.NoShrink(true), s.Padding(0, 12), s.Gap(10), s.Align(s.Center),
 	).Children(func() {
-		// Current track info (click cover to toggle lyrics)
-		ui.Row().Style(s.Width(190), s.NoShrink(true), s.Gap(10), s.Align(s.Center)).Children(func() {
+		// Current track info (flexible width so 640px–780px windows never overflow)
+		ui.Row().Style(s.Grow(1), s.MinWidth(116), s.MaxWidth(210), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.DynamicOn(a.ps.track.Get, func(tr *music.Track) {
 				if tr == nil {
 					a.cover("", 80, 42, 7)
-					ui.Text("未在播放").Style(s.FontSize(12.5), s.TextColor(p.muted))
+					ui.Text("未在播放").Style(s.FontSize(12.5), s.TextColor(p.muted), s.SingleLine(true))
 					return
 				}
-				covBtn := ui.ButtonBase().Key("bar-cov").FocusRing(false).Label("查看歌词").OnClick(func() {
+				covBtn := ui.ButtonBase().Key("bar-cov").FocusRing(false).Label("查看歌词").Tooltip("查看封面与歌词 (⌘L)").OnClick(func() {
 					a.showLyrics.Set(!a.showLyrics.Peek())
 				})
 				covBtn.Children(func() { a.cover(tr.Album.ImageURL, 96, 42, 7) })
 
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Text(tr.Name).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true))
-					sub := tr.ArtistNames()
-					if errMsg := a.ps.err.Get(); errMsg != "" {
-						sub = errMsg
-					}
-					ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true))
+					ui.Text(tr.Name).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true)).TooltipTruncated()
+					ui.Text(func() string {
+						if errMsg := a.ps.err.Get(); errMsg != "" {
+							return errMsg
+						}
+						return tr.ArtistNames()
+					}).Style(
+						s.FontSize(11.5), s.SingleLine(true),
+						s.TextColor(func() s.Color {
+							if a.ps.err.Get() != "" {
+								return p.danger
+							}
+							return p.muted
+						}),
+					)
 				})
 				a.likeButton(tr, 14)
 			})
 		})
 
 		// Center transport + scrubber
-		ui.Column().Style(s.Grow(1), s.MinWidth(220), s.Gap(4), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Grow(2), s.MinWidth(186), s.Gap(4), s.Align(s.Stretch)).Children(func() {
 			a.transport(34)
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string { return clock(a.ps.pos.Get()) }).Style(
-					s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(p.faint), s.MinWidth(38), s.TextAlign(s.End), s.SingleLine(true), s.NoShrink(true),
+					s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(p.faint), s.MinWidth(34), s.TextAlign(s.End), s.SingleLine(true), s.NoShrink(true),
 				)
 				a.scrubber(&a.mainScrub, p.trackBg, p.accent, 12).Key("main-scrub").Style(s.Grow(1))
 				ui.Text(func() string { return clock(a.ps.dur.Get()) }).Style(
-					s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(p.faint), s.MinWidth(38), s.SingleLine(true), s.NoShrink(true),
+					s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(p.faint), s.MinWidth(34), s.SingleLine(true), s.NoShrink(true),
 				)
 			})
 		})
 
-		// Right: lyrics toggle + volume
-		ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(4)).Children(func() {
+		// Right: lyrics + volume
+		ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(2)).Children(func() {
 			iconButtonDyn(
 				func() *ui.SVG { return iconLyrics },
-				15,
+				14.5,
 				func() s.Color {
 					if a.showLyrics.Get() {
 						return p.accent
@@ -658,10 +950,10 @@ func (a *app) bottomBar() {
 					return p.muted
 				},
 				func() string { return "歌词与封面" },
-			).Key("toggle-lyrics").OnClick(func() {
+			).Key("toggle-lyrics").Tooltip("歌词与封面 (⌘L)").Style(s.Width(28), s.Height(28)).OnClick(func() {
 				a.showLyrics.Set(!a.showLyrics.Peek())
 			})
-			a.volumeControl(72)
+			a.volumeControl(62)
 		})
 	})
 }
@@ -689,11 +981,14 @@ func (a *app) openDeletePlaylist(pl music.Playlist) {
 func (a *app) playlistDialog() {
 	p := a.pal
 	ui.DialogBase(a.plDialogOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.35)))
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.35)), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(transFade))
 		panel.Key("pl-dialog").Style(
 			s.Width(320), s.Padding(20), s.Radius(14), s.Gap(12),
 			s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline),
 			s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 48, Spread: -10, Color: s.RGBA(0, 0, 0, 0.35)}),
+			s.Enter(s.Opacity(0), s.Scale(0.96)),
+			s.Exit(s.Opacity(0), s.Scale(0.96)),
+			ui.Animate(transDialog),
 		)
 		title := "新建播放列表"
 		if a.plDialogID != "" {
@@ -710,7 +1005,7 @@ func (a *app) playlistDialog() {
 				if pl, err := a.local.CreatePlaylist(name); err == nil {
 					if a.plDialogAdd != "" {
 						_ = a.local.AddToPlaylist(pl.ID, a.plDialogAdd)
-						a.toast.Set("已创建「" + pl.Name + "」并添加歌曲")
+						a.showToast("已创建「" + pl.Name + "」并添加歌曲")
 					} else {
 						a.route.Set(navRoute{kind: navPlaylist, id: pl.ID})
 					}
@@ -735,11 +1030,14 @@ func (a *app) playlistDialog() {
 func (a *app) deleteDialog() {
 	p := a.pal
 	ui.DialogBase(a.delDialogOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.35)))
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.35)), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(transFade))
 		panel.Key("del-dialog").Style(
 			s.Width(320), s.Padding(20), s.Radius(14), s.Gap(10),
 			s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline),
 			s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 48, Spread: -10, Color: s.RGBA(0, 0, 0, 0.35)}),
+			s.Enter(s.Opacity(0), s.Scale(0.96)),
+			s.Exit(s.Opacity(0), s.Scale(0.96)),
+			ui.Animate(transDialog),
 		)
 		ui.Text("删除播放列表").Style(s.FontSize(15), s.FontWeight(700))
 		ui.Text("确定要删除「" + a.delDialogName + "」吗？这不会删除本地音频文件。").Style(
@@ -747,7 +1045,7 @@ func (a *app) deleteDialog() {
 		)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Margin(6, 0, 0, 0)).Children(func() {
 			pillButton(nil, "取消", p.subtle, p.text).OnClick(func() { a.delDialogOpen.Set(false) })
-			pillButton(nil, "删除", p.accent, p.onAccent).OnClick(func() {
+			pillButton(nil, "删除", p.danger, p.onAccent).OnClick(func() {
 				id := a.delDialogID
 				_ = a.local.DeletePlaylist(id)
 				if r := a.route.Peek(); r.kind == navPlaylist && r.id == id {
@@ -755,6 +1053,38 @@ func (a *app) deleteDialog() {
 				}
 				bump(a.libRev)
 				a.delDialogOpen.Set(false)
+			})
+		})
+	})
+}
+
+func (a *app) rmFolderDialog() {
+	p := a.pal
+	ui.DialogBase(a.rmFolderDialogOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.35)), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(transFade))
+		panel.Key("rm-folder-dialog").Style(
+			s.Width(320), s.Padding(20), s.Radius(14), s.Gap(10),
+			s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline),
+			s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 48, Spread: -10, Color: s.RGBA(0, 0, 0, 0.35)}),
+			s.Enter(s.Opacity(0), s.Scale(0.96)),
+			s.Exit(s.Opacity(0), s.Scale(0.96)),
+			ui.Animate(transDialog),
+		)
+		ui.Text("移除音乐文件夹").Style(s.FontSize(15), s.FontWeight(700))
+		ui.Text("确定要从曲库移除「" + filepath.Base(a.rmFolderPath) + "」吗？本地磁盘文件不会被删除。").Style(
+			s.FontSize(12.5), s.TextColor(p.muted), s.LineHeight(1.45),
+		)
+		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Margin(6, 0, 0, 0)).Children(func() {
+			pillButton(nil, "取消", p.subtle, p.text).OnClick(func() { a.rmFolderDialogOpen.Set(false) })
+			pillButton(nil, "移除", p.danger, p.onAccent).OnClick(func() {
+				dir := a.rmFolderPath
+				a.local.RemoveFolder(dir)
+				if r := a.route.Peek(); r.kind == navFolder && r.id == dir {
+					a.route.Set(navRoute{kind: navFolders})
+				}
+				bump(a.libRev)
+				a.rmFolderDialogOpen.Set(false)
+				a.showToast("已移除文件夹「" + filepath.Base(dir) + "」")
 			})
 		})
 	})

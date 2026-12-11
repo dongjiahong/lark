@@ -243,6 +243,10 @@ func (p *Player) Prev() {
 	if len(p.order) == 0 {
 		return
 	}
+	if p.out != nil && p.Position() > 3*time.Second {
+		p.Seek(0)
+		return
+	}
 	at := p.at - 1
 	if at < 0 {
 		at = len(p.order) - 1

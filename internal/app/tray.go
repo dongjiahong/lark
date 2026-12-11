@@ -47,11 +47,11 @@ func (a *app) popoverHeight() float64 {
 	}
 }
 
-func (a *app) syncPopoverSize() {
+func (a *app) syncPopoverSize(animate bool) {
 	if a.popWin == nil {
 		return
 	}
-	resizePopoverPreservingTop(a.popWin.NativeHandle(), popW, a.popoverHeight())
+	resizePopoverPreservingTop(a.popWin.NativeHandle(), popW, a.popoverHeight(), animate)
 }
 
 func (a *app) togglePopPanel(panel int) {
@@ -60,7 +60,7 @@ func (a *app) togglePopPanel(panel int) {
 	} else {
 		a.popPanel.Set(panel)
 	}
-	a.syncPopoverSize()
+	a.syncPopoverSize(true)
 }
 
 func (a *app) initTray() {
@@ -154,6 +154,15 @@ func (a *app) initPopover() {
 	})
 }
 
+func (a *app) savePopoverPos() {
+	if a.popWin == nil || !a.popPinned.Peek() {
+		return
+	}
+	if x, top, ok := popoverTopLeft(a.popWin.NativeHandle()); ok {
+		a.popLastX, a.popLastY, a.popHasPos = x, top, true
+	}
+}
+
 func (a *app) showPopover(reposition bool) {
 	if a.popWin == nil {
 		return
@@ -161,8 +170,10 @@ func (a *app) showPopover(reposition bool) {
 	h := a.popoverHeight()
 	if reposition {
 		positionPopoverAtCursor(a.popWin.NativeHandle(), popW, h)
+	} else if a.popHasPos {
+		positionPopoverAtTopLeft(a.popWin.NativeHandle(), a.popLastX, a.popLastY, popW, h)
 	} else {
-		resizePopoverPreservingTop(a.popWin.NativeHandle(), popW, h)
+		resizePopoverPreservingTop(a.popWin.NativeHandle(), popW, h, false)
 	}
 	a.popWin.Show()
 	a.popWin.Focus()
@@ -184,6 +195,7 @@ func (a *app) togglePopover() {
 
 func (a *app) hidePopover() {
 	if a.popWin != nil && a.popWin.IsVisible() {
+		a.savePopoverPos()
 		a.popWin.Hide()
 	}
 	a.popVisible.Set(false)
@@ -196,10 +208,12 @@ func (a *app) popoverView() {
 	c.Root().Style(s.Background(s.Transparent))
 	a.watchPlaybackClock(a.popVisible)
 
+
+
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		if a.popPanel.Peek() != popPanelNone {
 			a.popPanel.Set(popPanelNone)
-			a.syncPopoverSize()
+			a.syncPopoverSize(true)
 			return
 		}
 		a.hidePopover()
@@ -221,16 +235,17 @@ func (a *app) popoverView() {
 		s.Radius(14),
 		s.Background(p.panel),
 		s.BorderWidth(1), s.BorderColor(p.hairline),
+		s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 24, Spread: -6, Color: p.cardShade}),
 		s.Padding(10, 14, 10, 14),
 		s.Gap(7),
 	)
 	card.Children(func() {
-		// Row 1 (Apple Music MiniPlayer style): Cover | Centered Title & Artist | Top-right window icons
+		// Row 1: Cover | Left-aligned Title & Artist | Top-right window controls
 		ui.Row().Style(s.Height(48), s.NoShrink(true), s.Gap(10), s.Align(s.Start)).DragWindow().Children(func() {
 			ui.DynamicOn(a.ps.track.Get, func(tr *music.Track) {
 				if tr == nil {
 					a.cover("", 96, 48, 8)
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(48), s.Justify(s.Center), s.Align(s.Center), s.Gap(2)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(48), s.Justify(s.Center), s.Align(s.Start), s.Gap(2)).Children(func() {
 						ui.Text("Lark").Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.muted), s.SingleLine(true))
 						ui.Text("未在播放").Style(s.FontSize(11), s.TextColor(p.faint), s.SingleLine(true))
 					})
@@ -239,27 +254,40 @@ func (a *app) popoverView() {
 				a.cover(tr.Album.ImageURL, 112, 48, 8).Style(
 					s.Shadow(s.BoxShadow{X: 0, Y: 3, Blur: 10, Spread: -2, Color: p.cardShade}),
 				)
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(48), s.Justify(s.Center), s.Align(s.Center), s.Gap(2)).Children(func() {
-					ui.Text(tr.Name).Style(s.FontSize(13.5), s.FontWeight(600), s.SingleLine(true), s.TextAlign(s.Center))
-					sub := tr.ArtistNames()
-					if tr.Album.Name != "" {
-						if sub != "" {
-							sub += " — " + tr.Album.Name
-						} else {
-							sub = tr.Album.Name
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(48), s.Justify(s.Center), s.Align(s.Start), s.Gap(2)).Children(func() {
+					ui.Text(tr.Name).Style(s.FontSize(13.5), s.FontWeight(600), s.SingleLine(true)).TooltipTruncated()
+					ui.Text(func() string {
+						if errMsg := a.ps.err.Get(); errMsg != "" {
+							return errMsg
 						}
-					}
-					if sub == "" {
-						sub = "本地音频"
-					}
-					ui.Text(sub).Style(s.FontSize(11), s.TextColor(p.muted), s.SingleLine(true), s.TextAlign(s.Center))
+						sub := tr.ArtistNames()
+						if tr.Album.Name != "" {
+							if sub != "" {
+								sub += " — " + tr.Album.Name
+							} else {
+								sub = tr.Album.Name
+							}
+						}
+						if sub == "" {
+							sub = "本地音频"
+						}
+						return sub
+					}).Style(
+						s.FontSize(11), s.SingleLine(true),
+						s.TextColor(func() s.Color {
+							if a.ps.err.Get() != "" {
+								return p.danger
+							}
+							return p.muted
+						}),
+					)
 				})
 			})
 
-			// Top-right compact window controls (Pin / Expand / Close)
-			ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(1)).Children(func() {
+			// Top-right window controls (Pin / Expand / Close) with comfortable hit targets
+			ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(3)).Children(func() {
 				pinBtn := ui.ButtonBase().Key("pop-pin").Style(
-					s.Width(20), s.Height(20), s.Radius(999),
+					s.Width(22), s.Height(22), s.Radius(999),
 					s.Align(s.Center), s.Justify(s.Center),
 					s.Background(func() s.Color {
 						if a.popPinned.Get() {
@@ -269,10 +297,16 @@ func (a *app) popoverView() {
 					}),
 					s.Hover(s.Background(p.hover)),
 					s.Pressed(s.Scale(0.90)),
-				).FocusRing(false).Label("固定/取消固定桌面小窗")
+					ui.Animate(transFast),
+				).FocusRing(false).Label("固定/取消固定桌面小窗").Tooltip(func() string {
+					if a.popPinned.Get() {
+						return "取消固定悬浮"
+					}
+					return "固定在桌面悬浮"
+				})
 				pinBtn.Children(func() {
 					ui.Icon(iconPin).Style(
-						s.Width(11), s.Height(11),
+						s.Width(11.5), s.Height(11.5),
 						s.TextColor(func() s.Color {
 							if a.popPinned.Get() {
 								return p.accent
@@ -281,21 +315,27 @@ func (a *app) popoverView() {
 						}),
 					)
 				})
-				pinBtn.OnClick(func() { a.popPinned.Set(!a.popPinned.Peek()) })
+				pinBtn.OnClick(func() {
+					next := !a.popPinned.Peek()
+					a.popPinned.Set(next)
+					if next {
+						a.savePopoverPos()
+					}
+				})
 
-				iconButton(iconExpand, 11, p.faint, "切回完整主窗口").Key("pop-expand").Tooltip("切回完整主窗口 (⌘⇧M)").Style(s.Width(20), s.Height(20)).OnClick(func() {
+				iconButton(iconExpand, 11.5, p.faint, "切回完整主窗口").Key("pop-expand").Tooltip("切回完整主窗口 (⌘⇧M)").Style(s.Width(22), s.Height(22)).OnClick(func() {
 					a.hidePopover()
 					a.showMain()
 				})
 
-				iconButton(iconX, 11, p.faint, "收起至状态栏").Key("pop-close").Tooltip("收起至状态栏 (Esc)").Style(s.Width(20), s.Height(20)).OnClick(a.hidePopover)
+				iconButton(iconX, 11.5, p.faint, "收起至状态栏").Key("pop-close").Tooltip("收起至状态栏 (Esc)").Style(s.Width(22), s.Height(22)).OnClick(a.hidePopover)
 			})
 		})
 
-		// Row 2: Single-line progress row (elapsed — scrubber — -remaining)
-		ui.Row().Style(s.Height(16), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+		// Row 2: Single-line progress row (fixed min-width timers prevent scrubber jitter)
+		ui.Row().Style(s.Height(16), s.NoShrink(true), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string { return clock(a.ps.pos.Get()) }).Style(
-				s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.faint), s.SingleLine(true), s.NoShrink(true),
+				s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.faint), s.MinWidth(34), s.TextAlign(s.End), s.SingleLine(true), s.NoShrink(true),
 			)
 			a.scrubber(&a.popScrub, p.trackBg, p.accent, 12).Key("pop-scrub").Style(s.Grow(1))
 			ui.Text(func() string {
@@ -307,12 +347,12 @@ func (a *app) popoverView() {
 				rem := max(0, dur-pos)
 				return "-" + clock(rem)
 			}).Style(
-				s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.faint), s.SingleLine(true), s.NoShrink(true),
+				s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.faint), s.MinWidth(36), s.SingleLine(true), s.NoShrink(true),
 			)
 		})
 
-		// Row 3: All controls in one clean Apple Music MiniPlayer bar
-		// [Volume] [Heart]   [Prev] [Play/Pause] [Next]   [Lyrics] [Queue]
+		// Row 3: Unified MiniPlayer controls
+		// [Volume] [Heart]   [Prev] [Solid Play/Pause] [Next]   [Lyrics] [Queue]
 		ui.Row().Style(s.Height(34), s.NoShrink(true), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 			// Left cluster: Volume toggle + Heart
 			ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
@@ -328,7 +368,8 @@ func (a *app) popoverView() {
 					}),
 					s.Hover(s.Background(p.hover)),
 					s.Pressed(s.Scale(0.92)),
-				).FocusRing(false).Label("调节音量")
+					ui.Animate(transFast),
+				).FocusRing(false).Label("调节音量").Tooltip("调节音量")
 				volBtn.Children(func() {
 					ui.Icon(func() *ui.SVG { return volumeIcon(a.volume.Get()) }).Style(
 						s.Width(14.5), s.Height(14.5),
@@ -351,25 +392,35 @@ func (a *app) popoverView() {
 				})
 			})
 
-			// Center cluster: Prev — Play/Pause — Next
-			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			// Center cluster: Prev — Tactile Play/Pause — Next
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				prev := ui.ButtonBase().Key("pop-prev").Style(
-					s.Width(30), s.Height(30), s.Radius(999),
+					s.Width(28), s.Height(28), s.Radius(999),
 					s.Align(s.Center), s.Justify(s.Center),
 					s.TextColor(p.text),
 					s.Hover(s.Background(p.hover)),
 					s.Pressed(s.Scale(0.90)),
-				).FocusRing(false).Label("上一首")
-				prev.Children(func() { ui.Icon(iconPrev).Style(s.Width(16), s.Height(16)) })
+					ui.Animate(transFast),
+				).FocusRing(false).Label("上一首").Tooltip("上一首 (⌘←)")
+				prev.Children(func() { ui.Icon(iconPrev).Style(s.Width(14.5), s.Height(14.5)) })
 				prev.OnClick(func() { a.pl.Prev() })
 
 				playBtn := ui.ButtonBase().Key("pop-play").Style(
-					s.Width(34), s.Height(34), s.Radius(999),
+					s.Width(32), s.Height(32), s.Radius(999),
 					s.Align(s.Center), s.Justify(s.Center),
-					s.TextColor(p.text),
-					s.Hover(s.Background(p.hover)),
-					s.Pressed(s.Scale(0.90)),
-				).FocusRing(false).Label("播放/暂停")
+					s.Background(p.text),
+					s.TextColor(p.bg),
+					s.Opacity(func() float32 {
+						if a.ps.loading.Get() {
+							return 0.65
+						}
+						return 1
+					}),
+					s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: -2, Color: p.cardShade}),
+					s.Hover(s.Opacity(0.88)),
+					s.Pressed(s.Scale(0.92)),
+					ui.Animate(transFast),
+				).FocusRing(false).Label("播放/暂停").Tooltip("播放/暂停 (Space)")
 				playBtn.Children(func() {
 					ui.Icon(func() *ui.SVG {
 						if a.ps.playing.Get() {
@@ -377,10 +428,10 @@ func (a *app) popoverView() {
 						}
 						return iconPlay
 					}).Style(
-						s.Width(18), s.Height(18),
+						s.Width(13.5), s.Height(13.5),
 						s.Dynamic(func() s.Attr {
 							if !a.ps.playing.Get() {
-								return s.Margin(0, 0, 0, 1.5)
+								return s.Margin(0, 0, 0, 1.2)
 							}
 							return s.Attr{}
 						}),
@@ -389,13 +440,14 @@ func (a *app) popoverView() {
 				playBtn.OnClick(func() { a.pl.TogglePlay() })
 
 				next := ui.ButtonBase().Key("pop-next").Style(
-					s.Width(30), s.Height(30), s.Radius(999),
+					s.Width(28), s.Height(28), s.Radius(999),
 					s.Align(s.Center), s.Justify(s.Center),
 					s.TextColor(p.text),
 					s.Hover(s.Background(p.hover)),
 					s.Pressed(s.Scale(0.90)),
-				).FocusRing(false).Label("下一首")
-				next.Children(func() { ui.Icon(iconNext).Style(s.Width(16), s.Height(16)) })
+					ui.Animate(transFast),
+				).FocusRing(false).Label("下一首").Tooltip("下一首 (⌘→)")
+				next.Children(func() { ui.Icon(iconNext).Style(s.Width(14.5), s.Height(14.5)) })
 				next.OnClick(func() { a.pl.Next() })
 			})
 
@@ -413,7 +465,8 @@ func (a *app) popoverView() {
 					}),
 					s.Hover(s.Background(p.hover)),
 					s.Pressed(s.Scale(0.92)),
-				).FocusRing(false).Label("显示或隐藏歌词")
+					ui.Animate(transFast),
+				).FocusRing(false).Label("显示或隐藏歌词").Tooltip("同步歌词 (⌘L)")
 				lrcBtn.Children(func() {
 					ui.Icon(iconLyrics).Style(
 						s.Width(14.5), s.Height(14.5),
@@ -439,7 +492,8 @@ func (a *app) popoverView() {
 					}),
 					s.Hover(s.Background(p.hover)),
 					s.Pressed(s.Scale(0.92)),
-				).FocusRing(false).Label("打开待播清单与歌单")
+					ui.Animate(transFast),
+				).FocusRing(false).Label("打开待播清单与歌单").Tooltip("待播清单与歌单 (⌘U)")
 				qBtn.Children(func() {
 					ui.Icon(iconQueue).Style(
 						s.Width(14.5), s.Height(14.5),
@@ -477,15 +531,15 @@ func (a *app) popoverView() {
 				a.popoverQueueDrawer()
 			}
 		})
+		a.toastOverlay(a.popToast, 10)
 	})
 }
 
 func (a *app) popoverLyricsPanel() {
 	p := a.pal
-	ui.ScrollView().Key("pop-lyrics-scroll").Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 2, 12, 2), s.Gap(4)).Children(func() {
+	ui.ScrollView().Key("pop-lyrics-scroll").TrackScroll(a.popLyricsScroll).Style(s.Grow(1), s.MinHeight(0), s.Padding(20, 2, 36, 2), s.Gap(4)).Children(func() {
 		ui.Dynamic(func() {
 			a.ps.lyricsRev.Get()
-			idx := a.ps.lyricIdx.Get()
 			lines, loaded := a.pl.Lyrics()
 			if !loaded {
 				ui.Box().Style(s.Padding(28, 8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -499,24 +553,49 @@ func (a *app) popoverLyricsPanel() {
 				})
 				return
 			}
+			lineEls := make([]ui.Element, len(lines))
 			for i, line := range lines {
+				idx := i
 				line := line
-				active := i == idx
-				btn := ui.ButtonBase().Key(fmt.Sprintf("plrc-%d", i)).Style(
-					s.Padding(4, 8), s.Radius(6), s.Justify(s.Start),
+				btn := ui.ButtonBase().Key(fmt.Sprintf("plrc-%d", idx)).Ref(&lineEls[idx]).Style(
+					s.Padding(5, 8), s.Radius(6), s.Justify(s.Start),
 					s.Hover(s.Background(p.hover)),
+					ui.Animate(transFast),
 				).FocusRing(false)
 				btn.Children(func() {
-					color := p.muted
-					weight := 400
-					if active {
-						color = p.accent
-						weight = 600
-					}
-					ui.Text(line.Text).Style(s.FontSize(12.5), s.FontWeight(weight), s.TextColor(color), s.LineHeight(1.35))
+					ui.Text(line.Text).Style(
+						s.FontSize(12.5),
+						s.FontWeight(func() s.Weight {
+							if a.ps.lyricIdx.Get() == idx {
+								return 600
+							}
+							return 400
+						}),
+						s.TextColor(func() s.Color {
+							cur := a.ps.lyricIdx.Get()
+							switch {
+							case cur == idx:
+								return p.accent
+							case cur > idx:
+								return p.faint
+							default:
+								return p.muted
+							}
+						}),
+						s.LineHeight(1.38),
+						ui.Animate(transFast),
+					)
 				})
 				btn.OnClick(func() { a.pl.Seek(line.At) })
 			}
+			ui.Watch(a.ps.lyricIdx.Get, func(idx, _ int) {
+				if idx >= 0 && idx < len(lineEls) && !a.popLyricsScroll.Scrolling() {
+					lineEls[idx].ScrollIntoView(ui.ScrollIntoViewOptions{
+						Align:     s.Center,
+						Animation: &ui.Smooth,
+					})
+				}
+			})
 		})
 	})
 }
@@ -545,7 +624,8 @@ func (a *app) popoverQueueDrawer() {
 				return s.Transparent
 			}),
 			s.Hover(s.Background(p.hover)),
-		).FocusRing(false).Label("随机播放")
+			ui.Animate(transFast),
+		).FocusRing(false).Label("随机播放").Tooltip("随机播放")
 		shuf.Children(func() {
 			ui.Icon(iconShuffle).Style(s.Width(12.5), s.Height(12.5), s.TextColor(func() s.Color {
 				if a.ps.shuffle.Get() {
@@ -566,7 +646,8 @@ func (a *app) popoverQueueDrawer() {
 				return s.Transparent
 			}),
 			s.Hover(s.Background(p.hover)),
-		).FocusRing(false).Label("循环模式")
+			ui.Animate(transFast),
+		).FocusRing(false).Label("循环模式").Tooltip("循环模式")
 		rep.Children(func() {
 			ui.Icon(func() *ui.SVG {
 				if a.ps.repeat.Get() == player.RepeatOne {
@@ -611,6 +692,7 @@ func (a *app) popTabButton(idx int, label string) {
 			}
 			return s.Attr{}
 		}),
+		ui.Animate(transFast),
 	).FocusRing(false)
 	b.Children(func() {
 		ui.Text(label).Style(s.FontSize(11), s.FontWeight(500), s.SingleLine(true), s.TextColor(func() s.Color {
@@ -627,16 +709,20 @@ func (a *app) popoverQueueList() {
 	p := a.pal
 	a.ps.queueRev.Get()
 	q := a.pl.Queue()
+	order, _ := a.pl.PlayOrder()
 	cur := a.ps.track.Get()
-	if len(q) == 0 {
+	if len(q) == 0 || len(order) == 0 {
 		ui.Box().Style(s.Padding(24, 8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text("待播清单为空，可在「歌单」中点播").Style(s.FontSize(11.5), s.TextColor(p.muted))
 		})
 		return
 	}
-	for i := range q {
-		idx := i
-		tr := q[i]
+	for _, qi := range order {
+		if qi < 0 || qi >= len(q) {
+			continue
+		}
+		qIdx := qi
+		tr := q[qIdx]
 		isCur := sameTrack(cur, &tr)
 		row := ui.ButtonBase().Key(tr.ID).Style(
 			s.Height(36), s.Padding(0, 7), s.Gap(8), s.Radius(7), s.Align(s.Center),
@@ -647,6 +733,7 @@ func (a *app) popoverQueueList() {
 				return s.Transparent
 			}),
 			s.Hover(s.Background(p.hover)),
+			ui.Animate(transFast),
 		).FocusRing(false)
 		row.Children(func() {
 			a.cover(tr.Album.ImageURL, 48, 24, 5)
@@ -664,7 +751,7 @@ func (a *app) popoverQueueList() {
 			})
 			ui.Text(clock(tr.Length())).Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(p.faint), s.SingleLine(true), s.NoShrink(true))
 		})
-		row.OnClick(func() { a.pl.Jump(idx) })
+		row.OnClick(func() { a.pl.Jump(qIdx) })
 	}
 }
 
@@ -675,6 +762,7 @@ func (a *app) popoverPlaylistList() {
 		row := ui.ButtonBase().Key(key).Style(
 			s.Height(34), s.Padding(0, 8), s.Gap(8), s.Radius(7), s.Align(s.Center),
 			s.Hover(s.Background(p.hover)),
+			ui.Animate(transFast),
 		).FocusRing(false)
 		row.Children(func() {
 			ui.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(p.muted))
@@ -694,6 +782,13 @@ func (a *app) popoverPlaylistList() {
 	addRow("liked", iconHeart, "我的最爱", len(liked), func() {
 		if len(liked) > 0 {
 			a.pl.PlayQueue(liked, 0)
+			a.popTab.Set(0)
+		}
+	})
+	recent := a.local.RecentTracks()
+	addRow("recent", iconHistory, "最近播放", len(recent), func() {
+		if len(recent) > 0 {
+			a.pl.PlayQueue(recent, 0)
 			a.popTab.Set(0)
 		}
 	})
