@@ -5,7 +5,7 @@ export default () => ({
   version: "0.1.0",
   out: "build",
   macos: {
-    icon: "resources/icon.png",
+    icon: "resources/icon.icns",
     minimumSystemVersion: "13.0",
   },
   linux: {

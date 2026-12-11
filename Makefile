@@ -85,9 +85,10 @@ tidy: ## 整理 go.mod 与 go.sum
 
 check: vet test ## 提交前快速检查（vet + test）
 
-icon: ## 将指定图片转为 1024x1024 PNG 并替换应用图标（用法: make icon SRC=icon.jpeg）
+icon: ## 将指定图片转为 PNG 并生成 macOS .icns 图标（用法: make icon SRC=icon.jpeg）
 	@test -n "$(SRC)" || (echo "Usage: make icon SRC=/path/to/image.jpg" && exit 1)
 	sips -s format png -z 1024 1024 "$(SRC)" --out "$(ICON_PATH)"
+	bash scripts/make-icns.sh "$(ICON_PATH)" "resources/icon.icns"
 
 clean: ## 清理 build 构建产物
 	rm -rf "$(BUILD_DIR)"
