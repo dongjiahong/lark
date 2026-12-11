@@ -10,7 +10,7 @@ ICON_PATH   := resources/icon.png
 CURRENT_VERSION := $(shell sed -nE 's/^[[:space:]]*version:[[:space:]]*"([^"]+)".*/\1/p' $(CONFIG_FILE) | head -n 1)
 VER             := $(patsubst v%,%,$(v))
 
-.PHONY: help version dev run build open install uninstall release test test-v vet fmt tidy check icon clean
+.PHONY: help version dev run build open install uninstall release publish test test-v vet fmt tidy check icon clean
 
 .DEFAULT_GOAL := help
 
@@ -49,24 +49,11 @@ uninstall: ## 从 /Applications 卸载 Lark.app
 	@rm -rf "$(INSTALL_DIR)/$(APP_NAME).app"
 	@echo "Uninstalled $(INSTALL_DIR)/$(APP_NAME).app"
 
-release: ## 发布新版本：更新版本号、检查、打包 dmg、提交并打 tag（用法: make release v=0.0.1 [PUSH=1]）
-	@test -n "$(VER)" || (echo "Usage: make release v=0.0.1 [PUSH=1]" && exit 1)
-	@if git rev-parse "v$(VER)" >/dev/null 2>&1; then \
-		echo "Error: git tag v$(VER) already exists"; \
-		exit 1; \
-	fi
-	@$(MAKE) version v="$(VER)"
-	@$(MAKE) check
-	@$(MAKE) build
-	@git add "$(CONFIG_FILE)"
-	@if ! git diff --cached --quiet; then \
-		git commit -m "chore: release v$(VER)"; \
-	fi
-	@git tag -a "v$(VER)" -m "Release v$(VER)"
-	@echo "Released v$(VER): $(DIST_DIR)/lark-$(VER)-$(ARCH).dmg"
-	@if [ "$(PUSH)" = "1" ]; then \
-		git push && git push origin "v$(VER)"; \
-	fi
+release: ## 发布新版本：更新版本号、检查、打包 dmg、打 tag 并自动生成日志推送 GitHub Release（用法: make release v=0.1.3 [LOCAL=1]）
+	@bash scripts/release.sh release "$(VER)"
+
+publish: ## 将已打好 tag 的版本推送并发布到 GitHub Release（默认当前版本，用法: make publish [v=0.1.2]）
+	@bash scripts/release.sh publish "$(if $(VER),$(VER),$(CURRENT_VERSION))"
 
 test: ## 运行全部单元测试
 	go test ./...
