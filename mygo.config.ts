@@ -2,7 +2,7 @@ export default () => ({
   name: "Lark",
   identifier: "dev.lele.lark",
   slug: "lark",
-  version: "0.1.0",
+  version: "0.1.1",
   out: "build",
   macos: {
     icon: "resources/icon.icns",
