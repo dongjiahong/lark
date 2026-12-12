@@ -138,6 +138,7 @@ func (a *app) syncPlayer() {
 		ps.lastQueuePtr, ps.lastOrderPtr, ps.lastShuffle = qptr, optr, pl.Shuffle()
 		bump(ps.queueRev)
 	}
+	a.updateMenuBarControlsState()
 }
 
 func sameTrack(x, y *music.Track) bool {
@@ -154,6 +155,7 @@ const (
 	navPlaylist
 	navFolder
 	navFolders
+	navSettings
 )
 
 type navRoute struct {
@@ -162,9 +164,13 @@ type navRoute struct {
 }
 
 type app struct {
-	win     *mygo.Window
-	popWin  *mygo.Window
-	tray    *mygo.Tray
+	win             *mygo.Window
+	popWin          *mygo.Window
+	tray            *mygo.Tray
+	trayCtrl        *mygo.Tray
+	trayLastPlaying bool
+	trayLastTrackID string
+	trayLastInit    bool
 	art     *artCache
 	local   *local.Source
 	pl      *player.Player
@@ -307,6 +313,13 @@ func (a *app) showMain() {
 	mygo.App.Focus()
 }
 
+func (a *app) openSettings() {
+	a.showLyrics.Set(false)
+	a.query.Set("")
+	a.route.Set(navRoute{kind: navSettings})
+	a.showMain()
+}
+
 // switchToMini hides the full window and opens the compact mini window
 // pinned on the current display (remembering the user's last pinned position).
 func (a *app) switchToMini() {
@@ -325,28 +338,16 @@ func (a *app) stepVolume(delta float64) {
 	a.showToast(fmt.Sprintf("音量 %d%%", int(v*100+0.5)))
 }
 
-func (a *app) cycleSleepTimer() {
+func (a *app) setSleepTimer(mins int) {
 	if a.sleepTimer != nil {
 		a.sleepTimer.Stop()
 		a.sleepTimer = nil
 	}
-	next := 0
-	switch a.sleepMins.Peek() {
-	case 0:
-		next = 15
-	case 15:
-		next = 30
-	case 30:
-		next = 60
-	default:
-		next = 0
-	}
-	a.sleepMins.Set(next)
-	if next == 0 {
+	a.sleepMins.Set(mins)
+	if mins <= 0 {
 		a.showToast("已关闭睡眠定时")
 		return
 	}
-	mins := next
 	a.sleepTimer = time.AfterFunc(time.Duration(mins)*time.Minute, func() {
 		a.post(func() {
 			if a.sleepMins.Peek() != mins {
@@ -361,6 +362,21 @@ func (a *app) cycleSleepTimer() {
 		})
 	})
 	a.showToast(fmt.Sprintf("睡眠定时：%d 分钟后暂停", mins))
+}
+
+func (a *app) cycleSleepTimer() {
+	next := 0
+	switch a.sleepMins.Peek() {
+	case 0:
+		next = 15
+	case 15:
+		next = 30
+	case 30:
+		next = 60
+	default:
+		next = 0
+	}
+	a.setSleepTimer(next)
 }
 
 func (a *app) syncDock() {
@@ -520,6 +536,7 @@ func Run() error {
 		a.saveSession()
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		a.destroyMenuBarControls()
 		if a.tray != nil {
 			a.tray.Destroy()
 		}

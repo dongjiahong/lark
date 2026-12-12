@@ -11,18 +11,20 @@ import (
 )
 
 type settings struct {
-	Appearance string  `json:"appearance"` // "system", "light", "dark"
-	AppIcon    string  `json:"appIcon"`    // "dock-and-menubar", "menubar"
-	Volume     float64 `json:"volume"`
-	Normalize  bool    `json:"normalize"`
+	Appearance      string  `json:"appearance"`      // "system", "light", "dark"
+	AppIcon         string  `json:"appIcon"`         // "dock-and-menubar", "menubar"
+	Volume          float64 `json:"volume"`
+	Normalize       bool    `json:"normalize"`
+	MenuBarControls bool    `json:"menuBarControls"` // 状态栏直接显示播放/上下首控制
 }
 
 func defaultSettings() settings {
 	return settings{
-		Appearance: "dark",
-		AppIcon:    "dock-and-menubar",
-		Volume:     0.8,
-		Normalize:  true,
+		Appearance:      "dark",
+		AppIcon:         "dock-and-menubar",
+		Volume:          0.8,
+		Normalize:       true,
+		MenuBarControls: true,
 	}
 }
 

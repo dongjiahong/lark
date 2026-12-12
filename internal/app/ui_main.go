@@ -109,6 +109,39 @@ func (a *app) mainView() {
 							ui.Text("扫描曲库中…").Style(s.FontSize(11.5), s.TextColor(p.muted), s.NoShrink(true))
 						}
 					})
+					// Quick sleep timer indicator & toggle
+					sleepBtn := ui.ButtonBase().Key("sleep-timer").Style(
+						s.Height(28), s.Padding(0, 7), s.Radius(999), s.Gap(4),
+						s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+						s.Background(func() s.Color {
+							if a.sleepMins.Get() > 0 {
+								return p.accent.Alpha(0.14)
+							}
+							return s.Transparent
+						}),
+						s.Hover(s.Background(p.hover)),
+						s.Pressed(s.Scale(0.92)),
+						ui.Animate(transFast),
+					).FocusRing(false).Label("睡眠定时").Tooltip(func() string {
+						if m := a.sleepMins.Get(); m > 0 {
+							return fmt.Sprintf("睡眠定时：%d 分钟后暂停（点击切换）", m)
+						}
+						return "睡眠定时：关闭（点击设为 15/30/60 分钟）"
+					})
+					sleepBtn.Children(func() {
+						ui.Icon(iconTimer).Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color {
+							if a.sleepMins.Get() > 0 {
+								return p.accent
+							}
+							return p.muted
+						}))
+						ui.Show(func() bool { return a.sleepMins.Get() > 0 }, func() {
+							ui.Text(func() string { return fmt.Sprintf("%dm", a.sleepMins.Get()) }).Style(
+								s.FontSize(10.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.accent), s.SingleLine(true),
+							)
+						})
+					})
+					sleepBtn.OnClick(a.cycleSleepTimer)
 					iconButton(iconMini, 15, p.muted, "切换到迷你小窗").Key("to-mini").Tooltip("切换到迷你小窗 (⌘⇧M)").OnClick(a.switchToMini)
 				})
 
@@ -165,6 +198,8 @@ func (a *app) currentViewTitle() string {
 		return filepath.Base(r.id)
 	case navFolders:
 		return "音乐文件夹"
+	case navSettings:
+		return "设置"
 	}
 	return "Lark"
 }
@@ -271,108 +306,9 @@ func (a *app) sidebarView() {
 			})
 		})
 
-		// Footer: Folders + Utility toggles (Normalize / Sleep Timer / Appearance)
+		// Footer: Settings
 		ui.Box().Style(s.Height(1), s.Background(p.hairline), s.Margin(4, 0, 2, 0))
-		a.navButton(iconFolder, "音乐文件夹", 0, navRoute{kind: navFolders})
-		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(2, 2, 0, 2)).Children(func() {
-			// Normalize (ReplayGain) toggle
-			iconButtonDyn(
-				func() *ui.SVG { return iconEqualizer },
-				13.5,
-				func() s.Color {
-					a.settingsRev.Get()
-					if a.settings.Normalize {
-						return p.accent
-					}
-					return p.muted
-				},
-				func() string { return "音量均衡" },
-			).Key("norm-toggle").Style(s.Width(28), s.Height(28)).Tooltip(func() string {
-				a.settingsRev.Get()
-				if a.settings.Normalize {
-					return "音量均衡 (ReplayGain)：已开启"
-				}
-				return "音量均衡 (ReplayGain)：已关闭"
-			}).OnClick(func() {
-				a.settings.Normalize = !a.settings.Normalize
-				a.settings.save()
-				bump(a.settingsRev)
-				a.pl.SetVolume(a.volume.Peek())
-				if a.settings.Normalize {
-					a.showToast("已开启音量均衡")
-				} else {
-					a.showToast("已关闭音量均衡")
-				}
-			})
-
-			// Sleep timer toggle (0 / 15 / 30 / 60 min)
-			sleepBtn := ui.ButtonBase().Key("sleep-timer").Style(
-				s.Height(28), s.Padding(0, 8), s.Radius(999), s.Gap(4),
-				s.Align(s.Center), s.Justify(s.Center),
-				s.Background(func() s.Color {
-					if a.sleepMins.Get() > 0 {
-						return p.accent.Alpha(0.14)
-					}
-					return s.Transparent
-				}),
-				s.Hover(s.Background(p.hover)),
-				s.Pressed(s.Scale(0.92)),
-				ui.Animate(transFast),
-			).FocusRing(false).Label("睡眠定时").Tooltip(func() string {
-				if m := a.sleepMins.Get(); m > 0 {
-					return fmt.Sprintf("睡眠定时：%d 分钟后暂停（点击切换）", m)
-				}
-				return "睡眠定时：关闭（点击设为 15/30/60 分钟）"
-			})
-			sleepBtn.Children(func() {
-				ui.Icon(iconTimer).Style(s.Width(13.5), s.Height(13.5), s.TextColor(func() s.Color {
-					if a.sleepMins.Get() > 0 {
-						return p.accent
-					}
-					return p.muted
-				}))
-				ui.Show(func() bool { return a.sleepMins.Get() > 0 }, func() {
-					ui.Text(func() string { return fmt.Sprintf("%dm", a.sleepMins.Get()) }).Style(
-						s.FontSize(10.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.accent), s.SingleLine(true),
-					)
-				})
-			})
-			sleepBtn.OnClick(a.cycleSleepTimer)
-
-			// 3-state Appearance toggle (system / dark / light)
-			iconButtonDyn(
-				func() *ui.SVG {
-					a.settingsRev.Get()
-					switch a.settings.Appearance {
-					case "dark":
-						return iconMoon
-					case "light":
-						return iconSun
-					default:
-						return iconMonitor
-					}
-				},
-				13.5,
-				func() s.Color { return p.muted },
-				func() string { return "切换外观" },
-			).Key("theme-toggle").Style(s.Width(28), s.Height(28)).Tooltip(func() string {
-				a.settingsRev.Get()
-				return "外观：" + appearanceLabel(a.settings.Appearance) + "（点击切换）"
-			}).OnClick(func() {
-				switch a.settings.Appearance {
-				case "system":
-					a.settings.Appearance = "dark"
-				case "dark":
-					a.settings.Appearance = "light"
-				default:
-					a.settings.Appearance = "system"
-				}
-				a.settings.save()
-				a.settings.applyAppearance()
-				bump(a.settingsRev)
-				a.showToast("外观已切换为「" + appearanceLabel(a.settings.Appearance) + "」")
-			})
-		})
+		a.navButton(iconSettings, "设置", 0, navRoute{kind: navSettings})
 	})
 }
 
@@ -428,6 +364,8 @@ func (a *app) contentView() {
 		switch r.kind {
 		case navFolders:
 			a.foldersView()
+		case navSettings:
+			a.settingsView()
 		case navAll:
 			if len(a.local.Folders()) == 0 {
 				a.emptyLibraryView()
@@ -1080,7 +1018,7 @@ func (a *app) rmFolderDialog() {
 				dir := a.rmFolderPath
 				a.local.RemoveFolder(dir)
 				if r := a.route.Peek(); r.kind == navFolder && r.id == dir {
-					a.route.Set(navRoute{kind: navFolders})
+					a.route.Set(navRoute{kind: navSettings})
 				}
 				bump(a.libRev)
 				a.rmFolderDialogOpen.Set(false)

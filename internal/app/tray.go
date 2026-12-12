@@ -81,6 +81,103 @@ func (a *app) initTray() {
 	}
 	t.OnClick(a.togglePopover)
 	a.tray = t
+	a.syncMenuBarControls()
+}
+
+func (a *app) syncMenuBarControls() {
+	if !a.settings.MenuBarControls {
+		a.destroyMenuBarControls()
+		return
+	}
+	if a.trayCtrl != nil {
+		a.updateMenuBarControlsState()
+		return
+	}
+	template := runtime.GOOS == "darwin"
+
+	icon := trayCtrlGroupPlayPNG()
+	tip := "上一首 / 播放 / 下一首"
+	if a.pl != nil && a.pl.Playing() {
+		icon = trayCtrlGroupPausePNG()
+		tip = "上一首 / 暂停 / 下一首"
+	}
+
+	ctrlTray, err := mygo.NewTray(mygo.TrayOptions{
+		ID:             "lark-ctrl-group",
+		Icon:           icon,
+		IconIsTemplate: template,
+		ToolTip:        tip,
+	})
+	if err != nil {
+		log.Println("tray controls:", err)
+		return
+	}
+
+	ctrlTray.OnClick(func() {
+		if mx, ok := cursorX(); ok {
+			if b := ctrlTray.Bounds(); b.Width > 0 {
+				rel := (mx - float64(b.X)) / float64(b.Width)
+				switch {
+				case rel < 1.0/3.0:
+					a.pl.Prev()
+					return
+				case rel >= 2.0/3.0:
+					a.pl.Next()
+					return
+				}
+			}
+		}
+		a.pl.TogglePlay()
+	})
+	a.trayCtrl = ctrlTray
+	a.trayLastInit = false
+	a.updateMenuBarControlsState()
+}
+
+func (a *app) destroyMenuBarControls() {
+	if a.trayCtrl != nil {
+		a.trayCtrl.Destroy()
+		a.trayCtrl = nil
+	}
+	a.trayLastInit = false
+	a.trayLastPlaying = false
+	a.trayLastTrackID = ""
+}
+
+func (a *app) updateMenuBarControlsState() {
+	if a.trayCtrl == nil || a.pl == nil {
+		return
+	}
+	playing := a.pl.Playing()
+	var trackID, trackName string
+	if tr := a.pl.Current(); tr != nil {
+		trackID = tr.ID
+		trackName = tr.Name
+	}
+	if a.trayLastInit && playing == a.trayLastPlaying && trackID == a.trayLastTrackID {
+		return
+	}
+	iconChanged := !a.trayLastInit || playing != a.trayLastPlaying
+	a.trayLastInit = true
+	a.trayLastPlaying = playing
+	a.trayLastTrackID = trackID
+
+	if iconChanged {
+		icon := trayCtrlGroupPlayPNG()
+		if playing {
+			icon = trayCtrlGroupPausePNG()
+		}
+		_ = a.trayCtrl.SetIcon(icon, runtime.GOOS == "darwin")
+	}
+
+	tip := "上一首 / 播放 / 下一首"
+	if playing {
+		tip = "上一首 / 暂停 / 下一首"
+	}
+	if trackName != "" {
+		tip += " · " + trackName
+	}
+	a.trayCtrl.SetToolTip(tip)
 }
 
 func (a *app) refreshTrayMenu() {
@@ -119,6 +216,7 @@ func (a *app) trayMenu() *mygo.Menu {
 			a.syncDock()
 			a.refreshTrayMenu()
 		}},
+		{Label: "设置…", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings() }},
 		mygo.Separator(),
 		{Label: "退出 Lark", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	})

@@ -122,3 +122,9 @@ func resizePopoverPreservingTop(handle uintptr, w, h float64, animate bool) {
 	r := nsRect{Origin: nsPoint{X: x, Y: newY}, Size: nsSize{W: w, H: h}}
 	win.Send(objc.RegisterName("setFrame:display:animate:"), r, true, animate)
 }
+
+// cursorX returns the current horizontal mouse coordinate in global screen points.
+func cursorX() (float64, bool) {
+	mouse := objc.Send[nsPoint](objc.ID(objc.GetClass("NSEvent")), objc.RegisterName("mouseLocation"))
+	return mouse.X, true
+}
