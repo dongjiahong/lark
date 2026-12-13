@@ -11,125 +11,133 @@ import (
 )
 
 var (
-	transFast   = &ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}}
+	transFast   = &ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond}}
 	transFade   = &ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, NonMotion: true}, Opacity: true}
-	transDialog = &ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond}, Opacity: true, Pose: true}
+	transDialog = &ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond}, Opacity: true, Pose: true}
 )
 
 type palette struct {
-	dark      bool
-	bg        style.Color
-	sidebar   style.Color
-	panel     style.Color
-	surface   style.Color
-	text      style.Color
-	muted     style.Color
-	faint     style.Color
-	hairline  style.Color
-	hover     style.Color
-	press     style.Color
-	trackBg   style.Color
-	volFill   style.Color
-	accent    style.Color
-	onAccent  style.Color
-	heart     style.Color
-	danger    style.Color
-	cardShade style.Color
-	subtle    style.Color
+	dark       bool
+	bg         style.Color
+	sidebar    style.Color
+	panel      style.Color
+	surface    style.Color
+	text       style.Color
+	muted      style.Color
+	faint      style.Color
+	hairline   style.Color
+	topGlow    style.Color
+	hover      style.Color
+	press      style.Color
+	trackBg    style.Color
+	volFill    style.Color
+	accent     style.Color
+	onAccent   style.Color
+	heart      style.Color
+	danger     style.Color
+	cardShade  style.Color
+	floatShade style.Color
+	subtle     style.Color
 }
 
 var lightPalette = palette{
-	bg:        style.Hex("#f4f7fb"),
-	sidebar:   style.Hex("#e9eff7"),
-	panel:     style.Hex("#f7f9fc"),
-	surface:   style.Hex("#ffffff"),
-	text:      style.Hex("#15243c"),
-	muted:     style.RGBA(21, 36, 60, 0.58),
-	faint:     style.RGBA(21, 36, 60, 0.36),
-	hairline:  style.RGBA(21, 36, 60, 0.09),
-	hover:     style.RGBA(21, 36, 60, 0.05),
-	press:     style.RGBA(21, 36, 60, 0.09),
-	trackBg:   style.RGBA(21, 36, 60, 0.11),
-	volFill:   style.RGBA(21, 36, 60, 0.42),
-	accent:    style.Hex("#d96b34"),
-	onAccent:  style.Hex("#ffffff"),
-	heart:     style.Hex("#e05260"),
-	danger:    style.Hex("#d9384a"),
-	cardShade: style.RGBA(12, 24, 46, 0.16),
-	subtle:    style.RGBA(21, 36, 60, 0.05).Over(style.Hex("#f4f7fb")),
+	bg:         style.Hex("#FAFAFA"),
+	sidebar:    style.Hex("#F4F4F5"),
+	panel:      style.Hex("#FFFFFF"),
+	surface:    style.Hex("#FFFFFF"),
+	text:       style.Hex("#09090B"),
+	muted:      style.Hex("#71717A"),
+	faint:      style.Hex("#A1A1AA"),
+	hairline:   style.RGBA(0, 0, 0, 0.08),
+	topGlow:    style.Transparent,
+	hover:      style.RGBA(9, 9, 11, 0.045),
+	press:      style.RGBA(9, 9, 11, 0.08),
+	trackBg:    style.RGBA(9, 9, 11, 0.10),
+	volFill:    style.RGBA(9, 9, 11, 0.44),
+	accent:     style.Hex("#D95B26"),
+	onAccent:   style.Hex("#FFFFFF"),
+	heart:      style.Hex("#E11D48"),
+	danger:     style.Hex("#DC2626"),
+	cardShade:  style.RGBA(0, 0, 0, 0.05),
+	floatShade: style.RGBA(0, 0, 0, 0.08),
+	subtle:     style.Hex("#F4F4F5"),
 }
 
 var darkPalette = palette{
-	dark:      true,
-	bg:        style.Hex("#17263f"),
-	sidebar:   style.Hex("#121e33"),
-	panel:     style.Hex("#1b2e4b"),
-	surface:   style.Hex("#23385a"),
-	text:      style.Hex("#f5f7fa"),
-	muted:     style.RGBA(245, 247, 250, 0.64),
-	faint:     style.RGBA(245, 247, 250, 0.38),
-	hairline:  style.RGBA(245, 247, 250, 0.10),
-	hover:     style.RGBA(245, 247, 250, 0.075),
-	press:     style.RGBA(245, 247, 250, 0.13),
-	trackBg:   style.RGBA(245, 247, 250, 0.15),
-	volFill:   style.RGBA(245, 247, 250, 0.48),
-	accent:    style.Hex("#ff9e5e"),
-	onAccent:  style.Hex("#121e33"),
-	heart:     style.Hex("#ff6b7a"),
-	danger:    style.Hex("#ff6b7a"),
-	cardShade: style.RGBA(4, 10, 22, 0.52),
-	subtle:    style.RGBA(255, 255, 255, 0.075).Over(style.Hex("#17263f")),
+	dark:       true,
+	bg:         style.Hex("#09090B"),
+	sidebar:    style.Hex("#0D0D10"),
+	panel:      style.Hex("#18181B"),
+	surface:    style.Hex("#18181B"),
+	text:       style.Hex("#FAFAFA"),
+	muted:      style.Hex("#A1A1AA"),
+	faint:      style.Hex("#71717A"),
+	hairline:   style.RGBA(255, 255, 255, 0.08),
+	topGlow:    style.RGBA(255, 255, 255, 0.06),
+	hover:      style.RGBA(255, 255, 255, 0.05),
+	press:      style.RGBA(255, 255, 255, 0.09),
+	trackBg:    style.RGBA(255, 255, 255, 0.12),
+	volFill:    style.RGBA(255, 255, 255, 0.45),
+	accent:     style.Hex("#F07842"),
+	onAccent:   style.Hex("#09090B"),
+	heart:      style.Hex("#FB7185"),
+	danger:     style.Hex("#F87171"),
+	cardShade:  style.Transparent,
+	floatShade: style.Transparent,
+	subtle:     style.Hex("#18181B"),
 }
 
 var appPalette = palette{
-	bg:        style.LightDark(lightPalette.bg, darkPalette.bg),
-	sidebar:   style.LightDark(lightPalette.sidebar, darkPalette.sidebar),
-	panel:     style.LightDark(lightPalette.panel, darkPalette.panel),
-	surface:   style.LightDark(lightPalette.surface, darkPalette.surface),
-	text:      style.LightDark(lightPalette.text, darkPalette.text),
-	muted:     style.LightDark(lightPalette.muted, darkPalette.muted),
-	faint:     style.LightDark(lightPalette.faint, darkPalette.faint),
-	hairline:  style.LightDark(lightPalette.hairline, darkPalette.hairline),
-	hover:     style.LightDark(lightPalette.hover, darkPalette.hover),
-	press:     style.LightDark(lightPalette.press, darkPalette.press),
-	trackBg:   style.LightDark(lightPalette.trackBg, darkPalette.trackBg),
-	volFill:   style.LightDark(lightPalette.volFill, darkPalette.volFill),
-	accent:    style.LightDark(lightPalette.accent, darkPalette.accent),
-	onAccent:  style.LightDark(lightPalette.onAccent, darkPalette.onAccent),
-	heart:     style.LightDark(lightPalette.heart, darkPalette.heart),
-	danger:    style.LightDark(lightPalette.danger, darkPalette.danger),
-	cardShade: style.LightDark(lightPalette.cardShade, darkPalette.cardShade),
-	subtle:    style.LightDark(lightPalette.subtle, darkPalette.subtle),
+	bg:         style.LightDark(lightPalette.bg, darkPalette.bg),
+	sidebar:    style.LightDark(lightPalette.sidebar, darkPalette.sidebar),
+	panel:      style.LightDark(lightPalette.panel, darkPalette.panel),
+	surface:    style.LightDark(lightPalette.surface, darkPalette.surface),
+	text:       style.LightDark(lightPalette.text, darkPalette.text),
+	muted:      style.LightDark(lightPalette.muted, darkPalette.muted),
+	faint:      style.LightDark(lightPalette.faint, darkPalette.faint),
+	hairline:   style.LightDark(lightPalette.hairline, darkPalette.hairline),
+	topGlow:    style.LightDark(lightPalette.topGlow, darkPalette.topGlow),
+	hover:      style.LightDark(lightPalette.hover, darkPalette.hover),
+	press:      style.LightDark(lightPalette.press, darkPalette.press),
+	trackBg:    style.LightDark(lightPalette.trackBg, darkPalette.trackBg),
+	volFill:    style.LightDark(lightPalette.volFill, darkPalette.volFill),
+	accent:     style.LightDark(lightPalette.accent, darkPalette.accent),
+	onAccent:   style.LightDark(lightPalette.onAccent, darkPalette.onAccent),
+	heart:      style.LightDark(lightPalette.heart, darkPalette.heart),
+	danger:     style.LightDark(lightPalette.danger, darkPalette.danger),
+	cardShade:  style.LightDark(lightPalette.cardShade, darkPalette.cardShade),
+	floatShade: style.LightDark(lightPalette.floatShade, darkPalette.floatShade),
+	subtle:     style.LightDark(lightPalette.subtle, darkPalette.subtle),
 }
 
 func useAccent(t *ui.Theme, p palette) {
-	black, white := style.Hex("#000000"), style.Hex("#ffffff")
+	black, white := style.Hex("#09090B"), style.Hex("#FAFAFA")
 	t.Accent, t.AccentText = p.accent, p.onAccent
-	t.AccentHover, t.AccentPressed = p.accent.MixOklab(black, 0.1), p.accent.MixOklab(black, 0.2)
+	t.AccentHover, t.AccentPressed = p.accent.MixOklab(black, 0.08), p.accent.MixOklab(black, 0.16)
 	if p.dark {
-		t.AccentHover, t.AccentPressed = p.accent.MixOklab(white, 0.14), p.accent.MixOklab(black, 0.14)
+		t.AccentHover, t.AccentPressed = p.accent.MixOklab(white, 0.12), p.accent.MixOklab(black, 0.12)
 	}
 }
 
 func appThemes() (light, dark *ui.Theme) {
 	light = ui.LightTheme()
 	useAccent(light, lightPalette)
-	light.Selection = lightPalette.accent.Alpha(0.28)
+	light.Selection = lightPalette.accent.Alpha(0.22)
 	dark = ui.DarkTheme()
 	useAccent(dark, darkPalette)
-	dark.Selection = darkPalette.accent.Alpha(0.28)
+	dark.Selection = darkPalette.accent.Alpha(0.24)
 	return light, dark
 }
 
 func iconButton(icon *ui.SVG, size float32, color style.Color, label string) ui.Element {
 	b := ui.ButtonBase().Style(
-		style.Width(size+14), style.Height(size+14),
+		style.Width(size+12), style.Height(size+12),
 		style.Align(style.Center), style.Justify(style.Center),
-		style.Radius(999),
+		style.Radius(8),
 		style.TextColor(color),
 		style.Background(style.Transparent),
-		style.Hover(style.Background(style.RGBA(128, 128, 128, 0.13))),
-		style.Pressed(style.Scale(0.90)),
+		style.Hover(style.Background(appPalette.hover)),
+		style.Pressed(style.Scale(0.96)),
 		ui.Animate(transFast),
 	).FocusRing(false).Label(label)
 	b.Children(func() { ui.Icon(icon).Style(style.Width(size), style.Height(size)) })
@@ -138,13 +146,13 @@ func iconButton(icon *ui.SVG, size float32, color style.Color, label string) ui.
 
 func iconButtonDyn(icon func() *ui.SVG, size float32, color func() style.Color, label func() string) ui.Element {
 	b := ui.ButtonBase().Style(
-		style.Width(size+14), style.Height(size+14),
+		style.Width(size+12), style.Height(size+12),
 		style.Align(style.Center), style.Justify(style.Center),
-		style.Radius(999),
+		style.Radius(8),
 		style.TextColor(color),
 		style.Background(style.Transparent),
-		style.Hover(style.Background(style.RGBA(128, 128, 128, 0.13))),
-		style.Pressed(style.Scale(0.90)),
+		style.Hover(style.Background(appPalette.hover)),
+		style.Pressed(style.Scale(0.96)),
 		ui.Animate(transFast),
 	).FocusRing(false).Label(label)
 	b.Children(func() { ui.Icon(icon).Style(style.Width(size), style.Height(size)) })
@@ -153,18 +161,19 @@ func iconButtonDyn(icon func() *ui.SVG, size float32, color func() style.Color, 
 
 func pillButton(icon *ui.SVG, label string, bg, fg style.Color) ui.Element {
 	b := ui.ButtonBase().Style(
-		style.Height(30), style.Padding(0, 13, 0, 13), style.Gap(6),
-		style.Radius(999), style.Align(style.Center),
+		style.Height(32), style.Padding(0, 12, 0, 12), style.Gap(8),
+		style.Radius(8), style.Align(style.Center),
 		style.TextColor(fg), style.Background(bg),
-		style.Hover(style.Opacity(0.9)),
-		style.Pressed(style.Scale(0.96)),
+		style.BorderWidth(1), style.BorderColor(appPalette.hairline),
+		style.Hover(style.Opacity(0.92)),
+		style.Pressed(style.Scale(0.98)),
 		ui.Animate(transFast),
 	).FocusRing(false).Label(label)
 	b.Children(func() {
 		if icon != nil {
-			ui.Icon(icon).Style(style.Width(13), style.Height(13))
+			ui.Icon(icon).Style(style.Width(14), style.Height(14))
 		}
-		ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(600), style.SingleLine(true))
+		ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(500), style.SingleLine(true))
 	})
 	return b
 }
@@ -355,19 +364,19 @@ func (a *app) transport(primarySize float32) {
 	secIcon := primarySize * 0.41
 	auxIcon := primarySize * 0.36
 
-	ui.Row().Style(style.Gap(primarySize*0.24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		// Shuffle
 		shuf := ui.ButtonBase().Key("shuffle").Style(
-			style.Width(auxBtn), style.Height(auxBtn), style.Radius(999),
+			style.Width(auxBtn), style.Height(auxBtn), style.Radius(8),
 			style.Align(style.Center), style.Justify(style.Center),
 			style.Background(func() style.Color {
 				if a.ps.shuffle.Get() {
-					return p.accent.Alpha(0.13)
+					return p.accent.Alpha(0.12)
 				}
 				return style.Transparent
 			}),
 			style.Hover(style.Background(p.hover)),
-			style.Pressed(style.Scale(0.90)),
+			style.Pressed(style.Scale(0.96)),
 			ui.Animate(transFast),
 		).FocusRing(false).Label("随机播放").Tooltip(func() string {
 			if a.ps.shuffle.Get() {
@@ -390,11 +399,11 @@ func (a *app) transport(primarySize float32) {
 
 		// Prev
 		prev := ui.ButtonBase().Key("prev").Style(
-			style.Width(secBtn), style.Height(secBtn), style.Radius(999),
+			style.Width(secBtn), style.Height(secBtn), style.Radius(8),
 			style.Align(style.Center), style.Justify(style.Center),
 			style.TextColor(p.text),
 			style.Hover(style.Background(p.hover)),
-			style.Pressed(style.Scale(0.90)),
+			style.Pressed(style.Scale(0.96)),
 			ui.Animate(transFast),
 		).FocusRing(false).Label("上一首").Tooltip("上一首 (⌘←)")
 		prev.Children(func() { ui.Icon(iconPrev).Style(style.Width(secIcon), style.Height(secIcon)) })
@@ -412,9 +421,8 @@ func (a *app) transport(primarySize float32) {
 				}
 				return 1
 			}),
-			style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: -2, Color: p.cardShade}),
 			style.Hover(style.Opacity(0.88)),
-			style.Pressed(style.Scale(0.92)),
+			style.Pressed(style.Scale(0.98)),
 			ui.Animate(transFast),
 		).FocusRing(false).Label("播放/暂停").Tooltip(func() string {
 			if a.ps.loading.Get() {
@@ -445,11 +453,11 @@ func (a *app) transport(primarySize float32) {
 
 		// Next
 		next := ui.ButtonBase().Key("next").Style(
-			style.Width(secBtn), style.Height(secBtn), style.Radius(999),
+			style.Width(secBtn), style.Height(secBtn), style.Radius(8),
 			style.Align(style.Center), style.Justify(style.Center),
 			style.TextColor(p.text),
 			style.Hover(style.Background(p.hover)),
-			style.Pressed(style.Scale(0.90)),
+			style.Pressed(style.Scale(0.96)),
 			ui.Animate(transFast),
 		).FocusRing(false).Label("下一首").Tooltip("下一首 (⌘→)")
 		next.Children(func() { ui.Icon(iconNext).Style(style.Width(secIcon), style.Height(secIcon)) })
@@ -457,16 +465,16 @@ func (a *app) transport(primarySize float32) {
 
 		// Repeat
 		rep := ui.ButtonBase().Key("repeat").Style(
-			style.Width(auxBtn), style.Height(auxBtn), style.Radius(999),
+			style.Width(auxBtn), style.Height(auxBtn), style.Radius(8),
 			style.Align(style.Center), style.Justify(style.Center),
 			style.Background(func() style.Color {
 				if a.ps.repeat.Get() != player.RepeatOff {
-					return p.accent.Alpha(0.13)
+					return p.accent.Alpha(0.12)
 				}
 				return style.Transparent
 			}),
 			style.Hover(style.Background(p.hover)),
-			style.Pressed(style.Scale(0.90)),
+			style.Pressed(style.Scale(0.96)),
 			ui.Animate(transFast),
 		).FocusRing(false).Label("循环模式").Tooltip(func() string {
 			switch a.ps.repeat.Get() {
@@ -517,11 +525,11 @@ func (a *app) volumeControl(width float32) {
 
 	ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 		muteBtn := ui.ButtonBase().Key("mute").Style(
-			style.Width(24), style.Height(24), style.Radius(999),
+			style.Width(24), style.Height(24), style.Radius(8),
 			style.Align(style.Center), style.Justify(style.Center),
 			style.TextColor(p.faint),
 			style.Hover(style.Background(p.hover)),
-			style.Pressed(style.Scale(0.90)),
+			style.Pressed(style.Scale(0.96)),
 			ui.Animate(transFast),
 		).FocusRing(false).Label("静音").Tooltip(func() string {
 			if a.volume.Get() == 0 {
@@ -589,20 +597,20 @@ func (a *app) toastOverlay(msg *ui.Signal[string], bottom float32) {
 	ui.Show(func() bool { return msg.Get() != "" }, func() {
 		ui.Box().Key("compact-toast").Style(
 			style.Position(style.Absolute),
-			style.Right(14),
+			style.Right(16),
 			style.Bottom(bottom),
-			style.Padding(5, 11),
+			style.Padding(8, 12),
 			style.Radius(8),
-			style.Background(p.surface),
+			style.Background(p.panel),
 			style.BorderWidth(1),
 			style.BorderColor(p.hairline),
-			style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: -3, Color: p.cardShade}),
-			style.Enter(style.Opacity(0), style.Translate(0, 6)),
-			style.Exit(style.Opacity(0), style.Translate(0, 6)),
+			style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: 0, Color: p.cardShade}),
+			style.Enter(style.Opacity(0), style.Translate(0, 4)),
+			style.Exit(style.Opacity(0), style.Translate(0, 4)),
 			ui.Animate(transDialog),
 		).IgnoreInput(true).Children(func() {
 			ui.Text(msg.Get).Style(
-				style.FontSize(11.5),
+				style.FontSize(12),
 				style.FontWeight(500),
 				style.TextColor(p.text),
 				style.SingleLine(true),

@@ -171,22 +171,22 @@ type app struct {
 	trayLastPlaying bool
 	trayLastTrackID string
 	trayLastInit    bool
-	art     *artCache
-	local   *local.Source
-	pl      *player.Player
-	ps      playerState
-	pal     palette
+	art             *artCache
+	local           *local.Source
+	pl              *player.Player
+	ps              playerState
+	pal             palette
 
-	settings    settings
-	settingsRev *ui.Signal[int]
-	libRev      *ui.Signal[int]
-	route       *ui.Signal[navRoute]
-	query       *ui.Signal[string]
-	sortMode    *ui.Signal[int] // 0: 默认, 1: 歌名, 2: 歌手, 3: 时长
-	showLyrics  *ui.Signal[bool]
-	popTab      *ui.Signal[int] // 0: queue, 1: playlists
-	popPinned   *ui.Signal[bool]
-	popPanel    *ui.Signal[int] // 0: collapsed, 1: volume, 2: lyrics, 3: queue/playlists
+	settings      settings
+	settingsRev   *ui.Signal[int]
+	libRev        *ui.Signal[int]
+	route         *ui.Signal[navRoute]
+	query         *ui.Signal[string]
+	sortMode      *ui.Signal[int] // 0: 默认, 1: 歌名, 2: 歌手, 3: 时长
+	showLyrics    *ui.Signal[bool]
+	popTab        *ui.Signal[int] // 0: queue, 1: playlists
+	popPinned     *ui.Signal[bool]
+	popPanel      *ui.Signal[int] // 0: collapsed, 1: volume, 2: lyrics, 3: queue/playlists
 	toast         *ui.Signal[string]
 	popToast      *ui.Signal[string]
 	toastTimer    *time.Timer
@@ -497,7 +497,7 @@ func Run() error {
 			TitleBarStyle:        mygo.TitleBarHidden,
 			TitleBarHeight:       40,
 			TrafficLightPosition: &mygo.Point{X: 16, Y: 16},
-			BackgroundColor:      "light-dark(#f4f7fb, #17263f)",
+			BackgroundColor:      "light-dark(#FAFAFA, #09090B)",
 			Content:              ui.View(a.mainView),
 		})
 		a.win.OnShow(func() {

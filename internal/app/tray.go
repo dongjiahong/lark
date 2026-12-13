@@ -27,11 +27,11 @@ const (
 	popPanelLyrics = 2
 	popPanelQueue  = 3
 
-	popW          = 316
-	popHCollapsed = 132
-	popHVolume    = 168
-	popHLyrics    = 352
-	popHQueue     = 392
+	popW          = 320
+	popHCollapsed = 136
+	popHVolume    = 172
+	popHLyrics    = 360
+	popHQueue     = 400
 )
 
 func (a *app) popoverHeight() float64 {
@@ -306,8 +306,6 @@ func (a *app) popoverView() {
 	c.Root().Style(s.Background(s.Transparent))
 	a.watchPlaybackClock(a.popVisible)
 
-
-
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		if a.popPanel.Peek() != popPanelNone {
 			a.popPanel.Set(popPanelNone)
@@ -330,16 +328,16 @@ func (a *app) popoverView() {
 
 	card := ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill),
-		s.Radius(14),
+		s.Radius(16),
 		s.Background(p.panel),
 		s.BorderWidth(1), s.BorderColor(p.hairline),
-		s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 24, Spread: -6, Color: p.cardShade}),
-		s.Padding(10, 14, 10, 14),
-		s.Gap(7),
+		s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 16, Spread: -2, Color: p.floatShade}),
+		s.Padding(12, 16, 12, 16),
+		s.Gap(8),
 	)
 	card.Children(func() {
 		// Row 1: Cover | Left-aligned Title & Artist | Top-right window controls
-		ui.Row().Style(s.Height(48), s.NoShrink(true), s.Gap(10), s.Align(s.Start)).DragWindow().Children(func() {
+		ui.Row().Style(s.Height(48), s.NoShrink(true), s.Gap(12), s.Align(s.Start)).DragWindow().Children(func() {
 			ui.DynamicOn(a.ps.track.Get, func(tr *music.Track) {
 				if tr == nil {
 					a.cover("", 96, 48, 8)
@@ -349,9 +347,7 @@ func (a *app) popoverView() {
 					})
 					return
 				}
-				a.cover(tr.Album.ImageURL, 112, 48, 8).Style(
-					s.Shadow(s.BoxShadow{X: 0, Y: 3, Blur: 10, Spread: -2, Color: p.cardShade}),
-				)
+				a.cover(tr.Album.ImageURL, 112, 48, 8)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(48), s.Justify(s.Center), s.Align(s.Start), s.Gap(2)).Children(func() {
 					ui.Text(tr.Name).Style(s.FontSize(13.5), s.FontWeight(600), s.SingleLine(true)).TooltipTruncated()
 					ui.Text(func() string {
@@ -493,11 +489,11 @@ func (a *app) popoverView() {
 			// Center cluster: Prev — Tactile Play/Pause — Next
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				prev := ui.ButtonBase().Key("pop-prev").Style(
-					s.Width(28), s.Height(28), s.Radius(999),
+					s.Width(28), s.Height(28), s.Radius(8),
 					s.Align(s.Center), s.Justify(s.Center),
 					s.TextColor(p.text),
 					s.Hover(s.Background(p.hover)),
-					s.Pressed(s.Scale(0.90)),
+					s.Pressed(s.Scale(0.96)),
 					ui.Animate(transFast),
 				).FocusRing(false).Label("上一首").Tooltip("上一首 (⌘←)")
 				prev.Children(func() { ui.Icon(iconPrev).Style(s.Width(14.5), s.Height(14.5)) })
@@ -514,9 +510,8 @@ func (a *app) popoverView() {
 						}
 						return 1
 					}),
-					s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: -2, Color: p.cardShade}),
 					s.Hover(s.Opacity(0.88)),
-					s.Pressed(s.Scale(0.92)),
+					s.Pressed(s.Scale(0.98)),
 					ui.Animate(transFast),
 				).FocusRing(false).Label("播放/暂停").Tooltip("播放/暂停 (Space)")
 				playBtn.Children(func() {
@@ -538,11 +533,11 @@ func (a *app) popoverView() {
 				playBtn.OnClick(func() { a.pl.TogglePlay() })
 
 				next := ui.ButtonBase().Key("pop-next").Style(
-					s.Width(28), s.Height(28), s.Radius(999),
+					s.Width(28), s.Height(28), s.Radius(8),
 					s.Align(s.Center), s.Justify(s.Center),
 					s.TextColor(p.text),
 					s.Hover(s.Background(p.hover)),
-					s.Pressed(s.Scale(0.90)),
+					s.Pressed(s.Scale(0.96)),
 					ui.Animate(transFast),
 				).FocusRing(false).Label("下一首").Tooltip("下一首 (⌘→)")
 				next.Children(func() { ui.Icon(iconNext).Style(s.Width(14.5), s.Height(14.5)) })
@@ -703,29 +698,31 @@ func (a *app) popoverQueueDrawer() {
 	pl := a.pl
 
 	// Segmented tabs + Shuffle / Repeat controls
-	ui.Row().Style(s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Gap(6)).Children(func() {
+	ui.Row().Style(s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(func() {
 		ui.Row().Style(
-			s.Grow(1), s.Height(26), s.Padding(2.5), s.Radius(7.5),
-			s.Background(p.subtle), s.Gap(2.5), s.Align(s.Stretch),
+			s.Grow(1), s.Height(28), s.Padding(2), s.Radius(8),
+			s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline),
+			s.Gap(2), s.Align(s.Stretch),
 		).Children(func() {
 			a.popTabButton(0, "待播清单")
 			a.popTabButton(1, "歌单")
 		})
 
 		shuf := ui.ButtonBase().Key("pop-shuf").Style(
-			s.Width(26), s.Height(26), s.Radius(7),
+			s.Width(28), s.Height(28), s.Radius(8),
 			s.Align(s.Center), s.Justify(s.Center),
 			s.Background(func() s.Color {
 				if a.ps.shuffle.Get() {
-					return p.accent.Alpha(0.14)
+					return p.accent.Alpha(0.12)
 				}
 				return s.Transparent
 			}),
 			s.Hover(s.Background(p.hover)),
+			s.Pressed(s.Scale(0.96)),
 			ui.Animate(transFast),
 		).FocusRing(false).Label("随机播放").Tooltip("随机播放")
 		shuf.Children(func() {
-			ui.Icon(iconShuffle).Style(s.Width(12.5), s.Height(12.5), s.TextColor(func() s.Color {
+			ui.Icon(iconShuffle).Style(s.Width(13), s.Height(13), s.TextColor(func() s.Color {
 				if a.ps.shuffle.Get() {
 					return p.accent
 				}
@@ -735,15 +732,16 @@ func (a *app) popoverQueueDrawer() {
 		shuf.OnClick(func() { pl.ToggleShuffle() })
 
 		rep := ui.ButtonBase().Key("pop-rep").Style(
-			s.Width(26), s.Height(26), s.Radius(7),
+			s.Width(28), s.Height(28), s.Radius(8),
 			s.Align(s.Center), s.Justify(s.Center),
 			s.Background(func() s.Color {
 				if a.ps.repeat.Get() != player.RepeatOff {
-					return p.accent.Alpha(0.14)
+					return p.accent.Alpha(0.12)
 				}
 				return s.Transparent
 			}),
 			s.Hover(s.Background(p.hover)),
+			s.Pressed(s.Scale(0.96)),
 			ui.Animate(transFast),
 		).FocusRing(false).Label("循环模式").Tooltip("循环模式")
 		rep.Children(func() {
@@ -752,7 +750,7 @@ func (a *app) popoverQueueDrawer() {
 					return iconRepeat1
 				}
 				return iconRepeat
-			}).Style(s.Width(12.5), s.Height(12.5), s.TextColor(func() s.Color {
+			}).Style(s.Width(13), s.Height(13), s.TextColor(func() s.Color {
 				if a.ps.repeat.Get() != player.RepeatOff {
 					return p.accent
 				}
@@ -762,7 +760,7 @@ func (a *app) popoverQueueDrawer() {
 		rep.OnClick(func() { pl.CycleRepeat() })
 	})
 
-	ui.ScrollView().Key("pop-list").TrackScroll(a.popScroll).Style(s.Grow(1), s.MinHeight(0), s.Gap(1.5)).Children(func() {
+	ui.ScrollView().Key("pop-list").TrackScroll(a.popScroll).Style(s.Grow(1), s.MinHeight(0), s.Gap(2)).Children(func() {
 		ui.Dynamic(func() {
 			if a.popTab.Get() == 0 {
 				a.popoverQueueList()
@@ -777,7 +775,7 @@ func (a *app) popTabButton(idx int, label string) {
 	p := a.pal
 	active := ui.NewMemo(func() bool { return a.popTab.Get() == idx })
 	b := ui.ButtonBase().Key(label).Style(
-		s.Grow(1), s.Radius(5.5), s.Align(s.Center), s.Justify(s.Center),
+		s.Grow(1), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
 		s.Background(func() s.Color {
 			if active.Get() {
 				return p.surface
@@ -786,10 +784,11 @@ func (a *app) popTabButton(idx int, label string) {
 		}),
 		s.Dynamic(func() s.Attr {
 			if active.Get() {
-				return s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: s.RGBA(0, 0, 0, 0.08)})
+				return s.BorderWidth(1)
 			}
-			return s.Attr{}
+			return s.BorderWidth(0)
 		}),
+		s.BorderColor(p.hairline),
 		ui.Animate(transFast),
 	).FocusRing(false)
 	b.Children(func() {
@@ -865,7 +864,7 @@ func (a *app) popoverPlaylistList() {
 		row.Children(func() {
 			ui.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(p.muted))
 			ui.Text(title).Style(s.FontSize(12), s.FontWeight(500), s.Grow(1), s.SingleLine(true))
-			ui.Textf("%d 首", count).Style(s.FontSize(10.5), s.TextColor(p.faint), s.SingleLine(true), s.NoShrink(true))
+			ui.Textf("%d 首", count).Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(p.faint), s.SingleLine(true), s.NoShrink(true))
 		})
 		row.OnClick(play)
 	}
