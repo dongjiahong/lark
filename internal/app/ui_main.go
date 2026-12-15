@@ -393,9 +393,10 @@ func (a *app) contentView() {
 }
 
 func (a *app) queueListView() {
+	p := a.pal
 	a.ps.queueRev.Get()
 	q := a.pl.Queue()
-	order, _ := a.pl.PlayOrder()
+	order, at := a.pl.PlayOrder()
 	if len(q) == 0 || len(order) == 0 {
 		a.emptyHintView("待播清单为空，从曲库或歌单中点播一首歌开始")
 		return
@@ -407,6 +408,25 @@ func (a *app) queueListView() {
 		}
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		var listEl *ui.ListElement[music.Track, string]
+		locateIdx := func() int {
+			if at >= 0 && at < len(ordered) {
+				return at
+			}
+			if tr := a.ps.track.Get(); tr != nil {
+				return slices.IndexFunc(ordered, func(t music.Track) bool { return t.ID == tr.ID })
+			}
+			return -1
+		}
+		ui.Show(func() bool { return locateIdx() >= 0 }, func() {
+			ui.Row().Style(s.Padding(4, 24, 8, 24), s.Gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+				pillButton(iconLocate, "定位当前", p.surface, p.muted).Key("queue-locate-cur").Tooltip("滚动到正在播放的歌曲").OnClick(func() {
+					if idx := locateIdx(); idx >= 0 && listEl != nil {
+						listEl.ScrollTo(idx, s.Center, ui.Smooth)
+					}
+				})
+			})
+		})
 		l := ui.List(ordered, func(t music.Track) string { return t.ID }, func(t music.Track, row ui.ListRow) {
 			pos := row.Index()
 			qIdx := order[pos]
@@ -415,6 +435,7 @@ func (a *app) queueListView() {
 			})
 		}).Style(s.Grow(1), s.Padding(4, 12, 12, 12))
 		l.Key(fmt.Sprintf("queue-list-%d-%d", len(ordered), a.ps.queueRev.Peek())).TrackScroll(a.listScroll)
+		listEl = l
 	})
 }
 
@@ -544,6 +565,15 @@ func (a *app) trackListView(tracks []music.Track, playlistID, emptyMsg string, a
 	shown := sortTracks(tracks, mode)
 
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		var listEl *ui.ListElement[music.Track, string]
+		curIdx := ui.NewMemo(func() int {
+			tr := a.ps.track.Get()
+			if tr == nil {
+				return -1
+			}
+			return slices.IndexFunc(shown, func(t music.Track) bool { return t.ID == tr.ID })
+		})
+
 		// Quick action header
 		ui.Row().Style(s.Padding(4, 24, 12, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
 			pillButton(iconPlay, "播放全部", p.accent, p.onAccent).Key("play-all").Style(s.BorderWidth(0)).OnClick(func() {
@@ -555,8 +585,15 @@ func (a *app) trackListView(tracks []music.Track, playlistID, emptyMsg string, a
 			pillButton(iconShuffle, "随机播放", p.surface, p.text).Key("shuffle-all").OnClick(func() {
 				a.pl.PlayShuffled(shown)
 			})
+			ui.Spacer()
+			ui.Show(func() bool { return curIdx.Get() >= 0 }, func() {
+				pillButton(iconLocate, "定位当前", p.surface, p.muted).Key("locate-cur").Tooltip("滚动到正在播放的歌曲").OnClick(func() {
+					if idx := curIdx.Peek(); idx >= 0 && listEl != nil {
+						listEl.ScrollTo(idx, s.Center, ui.Smooth)
+					}
+				})
+			})
 			if allowSort {
-				ui.Spacer()
 				pillButton(iconSort, sortModeLabel(mode), p.surface, p.muted).Key("sort-btn").Tooltip("切换列表排序方式").OnClick(func() {
 					a.sortMode.Set((a.sortMode.Peek() + 1) % 4)
 				})
@@ -570,6 +607,7 @@ func (a *app) trackListView(tracks []music.Track, playlistID, emptyMsg string, a
 			})
 		}).Style(s.Grow(1), s.Padding(0, 16, 16, 16))
 		l.Key(fmt.Sprintf("list-%d-%s-%d-%d", a.route.Peek().kind, playlistID, mode, len(shown))).TrackScroll(a.listScroll)
+		listEl = l
 	})
 }
 
