@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -53,7 +54,10 @@ type playerState struct {
 func newPlayerState() playerState {
 	return playerState{
 		track: ui.NewSignalFunc[*music.Track](nil, func(a, b *music.Track) bool {
-			return (a == nil && b == nil) || (a != nil && b != nil && a.ID == b.ID)
+			if a == nil || b == nil {
+				return a == b
+			}
+			return a.ID == b.ID && a.Name == b.Name && a.ArtistNames() == b.ArtistNames() && a.Album.Name == b.Album.Name && a.Album.ImageURL == b.Album.ImageURL
 		}),
 		playing:   ui.NewSignal(false),
 		loading:   ui.NewSignal(false),
@@ -224,6 +228,14 @@ type app struct {
 	rmFolderDialogOpen *ui.Signal[bool]
 	rmFolderPath       string
 
+	metaDialogOpen  *ui.Signal[bool]
+	metaDialogID    string
+	metaDialogPath  string
+	metaTitle       *ui.Signal[string]
+	metaArtist      *ui.Signal[string]
+	metaAlbum       *ui.Signal[string]
+	metaHasOverride *ui.Signal[bool]
+
 	searchBox ui.Element
 	quitting  bool
 }
@@ -255,6 +267,11 @@ func newApp() *app {
 		plDialogName:       ui.NewSignal(""),
 		delDialogOpen:      ui.NewSignal(false),
 		rmFolderDialogOpen: ui.NewSignal(false),
+		metaDialogOpen:     ui.NewSignal(false),
+		metaTitle:          ui.NewSignal(""),
+		metaArtist:         ui.NewSignal(""),
+		metaAlbum:          ui.NewSignal(""),
+		metaHasOverride:    ui.NewSignal(false),
 	}
 	a.mainScrub.init()
 	a.popScrub.init()
@@ -389,6 +406,24 @@ func (a *app) syncDock() {
 	} else {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
 	}
+}
+
+// revealInFolder opens the file manager with the specific audio file selected.
+func revealInFolder(path string) {
+	if path == "" {
+		return
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		if err := exec.Command("open", "-R", path).Start(); err == nil {
+			return
+		}
+	case "windows":
+		if err := exec.Command("explorer", "/select,"+path).Start(); err == nil {
+			return
+		}
+	}
+	mygo.Shell.OpenPath(filepath.Dir(path))
 }
 
 func (a *app) addMusicFolders() {

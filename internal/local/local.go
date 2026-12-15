@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -48,7 +49,7 @@ func New(dataDir string) *Source {
 			log.Printf("local: reading library: %v", err)
 		}
 	}
-	s.cat.Store(buildCatalog(s.loadIndex(s.lib.Folders)))
+	s.cat.Store(buildCatalog(s.loadIndex(s.lib.Folders), s.lib.Overrides))
 	return s
 }
 
@@ -362,11 +363,97 @@ func (s *Source) Stream(id string) (*music.Stream, error) {
 	}, nil
 }
 
+// TrackMeta holds user-editable metadata overrides for a track.
+type TrackMeta struct {
+	Title  string `json:"title"`
+	Artist string `json:"artist"`
+	Album  string `json:"album"`
+}
+
+// ParseFilenameMeta derives a fallback title and artist from a file's name.
+func ParseFilenameMeta(path string) TrackMeta {
+	title, artist := nameOfFile(path)
+	return TrackMeta{Title: title, Artist: artist}
+}
+
+func (s *Source) Track(id string) (music.Track, bool) {
+	it, ok := s.cat.Load().byID[id]
+	if !ok {
+		return music.Track{}, false
+	}
+	return it.public(), true
+}
+
+func (s *Source) HasOverride(id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, ok := s.lib.Overrides[id]
+	return ok
+}
+
+func (s *Source) rebuildCatalog() {
+	prev := s.cat.Load()
+	entries := make([]entry, len(prev.items))
+	for i, it := range prev.items {
+		entries[i] = it.raw
+	}
+	s.mu.RLock()
+	overrides := maps.Clone(s.lib.Overrides)
+	s.mu.RUnlock()
+	s.cat.Store(buildCatalog(entries, overrides))
+}
+
+// UpdateTrackMeta persists custom metadata for a track and refreshes the catalog.
+func (s *Source) UpdateTrackMeta(id string, meta TrackMeta) (music.Track, error) {
+	meta.Title = strings.TrimSpace(meta.Title)
+	meta.Artist = strings.TrimSpace(meta.Artist)
+	meta.Album = strings.TrimSpace(meta.Album)
+	if meta.Title == "" {
+		return music.Track{}, errors.New("track title is empty")
+	}
+	if _, ok := s.cat.Load().byID[id]; !ok {
+		return music.Track{}, music.ErrUnavailable
+	}
+	err := s.change(func() error {
+		if s.lib.Overrides == nil {
+			s.lib.Overrides = map[string]TrackMeta{}
+		}
+		s.lib.Overrides[id] = meta
+		return nil
+	}, false)
+	if err != nil {
+		return music.Track{}, err
+	}
+	s.rebuildCatalog()
+	s.notify()
+	tr, _ := s.Track(id)
+	return tr, nil
+}
+
+// ResetTrackMeta removes any custom metadata override and restores the file's scanned tags.
+func (s *Source) ResetTrackMeta(id string) (music.Track, error) {
+	if _, ok := s.cat.Load().byID[id]; !ok {
+		return music.Track{}, music.ErrUnavailable
+	}
+	err := s.change(func() error {
+		delete(s.lib.Overrides, id)
+		return nil
+	}, false)
+	if err != nil {
+		return music.Track{}, err
+	}
+	s.rebuildCatalog()
+	s.notify()
+	tr, _ := s.Track(id)
+	return tr, nil
+}
+
 type library struct {
-	Folders   []string   `json:"folders,omitempty"`
-	Likes     []string   `json:"likes,omitempty"`
-	Playlists []playlist `json:"playlists,omitempty"`
-	Recent    []string   `json:"recent,omitempty"`
+	Folders   []string             `json:"folders,omitempty"`
+	Likes     []string             `json:"likes,omitempty"`
+	Playlists []playlist           `json:"playlists,omitempty"`
+	Recent    []string             `json:"recent,omitempty"`
+	Overrides map[string]TrackMeta `json:"overrides,omitempty"`
 }
 
 type playlist struct {

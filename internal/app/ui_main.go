@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"lark/internal/local"
 	"lark/internal/music"
 )
 
@@ -69,7 +70,8 @@ func (a *app) mainView() {
 			!a.searchBox.Focused() &&
 			!a.plDialogOpen.Peek() &&
 			!a.delDialogOpen.Peek() &&
-			!a.rmFolderDialogOpen.Peek() {
+			!a.rmFolderDialogOpen.Peek() &&
+			!a.metaDialogOpen.Peek() {
 			a.pl.TogglePlay()
 			return true
 		}
@@ -162,6 +164,7 @@ func (a *app) mainView() {
 	a.playlistDialog()
 	a.deleteDialog()
 	a.rmFolderDialog()
+	a.metaDialog()
 }
 
 func (a *app) currentViewTitle() string {
@@ -673,10 +676,13 @@ func (a *app) trackContextMenu(tr *music.Track, currentPlaylistID string) func(m
 				bump(a.libRev)
 			})
 		}
+		m.Separator()
+		m.Item("编辑歌曲信息…").OnClick(func() {
+			a.openEditMeta(t)
+		})
 		if t.Path != "" {
-			m.Separator()
 			m.Item("在访达中显示文件").OnClick(func() {
-				mygo.Shell.OpenPath(filepath.Dir(t.Path))
+				revealInFolder(t.Path)
 			})
 		}
 	}
@@ -1034,6 +1040,104 @@ func (a *app) rmFolderDialog() {
 				a.rmFolderDialogOpen.Set(false)
 				a.showToast("已移除文件夹「" + filepath.Base(dir) + "」")
 			})
+		})
+	})
+}
+
+func (a *app) openEditMeta(tr music.Track) {
+	a.metaDialogID = tr.ID
+	a.metaDialogPath = tr.Path
+	a.metaTitle.Set(tr.Name)
+	a.metaArtist.Set(tr.ArtistNames())
+	a.metaAlbum.Set(tr.Album.Name)
+	a.metaHasOverride.Set(a.local.HasOverride(tr.ID))
+	a.metaDialogOpen.Set(true)
+}
+
+func (a *app) metaDialog() {
+	p := a.pal
+	ui.DialogBase(a.metaDialogOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.32)), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(transFade))
+		panel.Key("meta-dialog").Style(
+			s.Width(380), s.Padding(24), s.Radius(12), s.Gap(12),
+			s.Background(p.panel), s.BorderWidth(1), s.BorderColor(p.hairline),
+			s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: -4, Color: p.floatShade}),
+			s.Enter(s.Opacity(0), s.Scale(0.98)),
+			s.Exit(s.Opacity(0), s.Scale(0.98)),
+			ui.Animate(transDialog),
+		)
+
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Text("编辑歌曲信息").Style(s.FontSize(15), s.FontWeight(600))
+			if a.metaDialogPath != "" {
+				ui.Text(filepath.Base(a.metaDialogPath)).Style(
+					s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true),
+				).TooltipTruncated()
+			}
+		})
+
+		submit := func() {
+			title := strings.TrimSpace(a.metaTitle.Peek())
+			if title == "" {
+				a.showToast("歌名不能为空")
+				return
+			}
+			updated, err := a.local.UpdateTrackMeta(a.metaDialogID, local.TrackMeta{
+				Title:  title,
+				Artist: strings.TrimSpace(a.metaArtist.Peek()),
+				Album:  strings.TrimSpace(a.metaAlbum.Peek()),
+			})
+			if err != nil {
+				a.showToast("保存失败")
+				return
+			}
+			a.pl.UpdateTrack(updated)
+			bump(a.ps.queueRev)
+			bump(a.libRev)
+			a.metaDialogOpen.Set(false)
+			a.showToast("已更新歌曲信息")
+		}
+
+		field := func(label, placeholder string, sig *ui.Signal[string], autoFocus bool) {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+				ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(p.muted))
+				in := ui.TextInput(sig).OnSubmit(submit).Placeholder(placeholder).Style(s.Width(s.Fill), s.FontSize(13))
+				if autoFocus {
+					in.AutoFocus()
+				}
+			})
+		}
+
+		field("歌名", "输入歌曲名称", a.metaTitle, true)
+		field("歌手", "输入歌手名（多位可用 / 或 、 分隔）", a.metaArtist, false)
+		field("专辑", "输入专辑名称（可选）", a.metaAlbum, false)
+
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			if a.metaDialogPath != "" {
+				pillButton(nil, "按文件名填充", p.surface, p.muted).Tooltip("从文件名提取歌名与歌手").OnClick(func() {
+					m := local.ParseFilenameMeta(a.metaDialogPath)
+					a.metaTitle.Set(m.Title)
+					if m.Artist != "" {
+						a.metaArtist.Set(m.Artist)
+					}
+				})
+			}
+			ui.Show(a.metaHasOverride, func() {
+				pillButton(nil, "恢复原始信息", p.surface, p.muted).Tooltip("清除自定义信息，恢复文件标签").OnClick(func() {
+					if restored, err := a.local.ResetTrackMeta(a.metaDialogID); err == nil {
+						a.pl.UpdateTrack(restored)
+						bump(a.ps.queueRev)
+						bump(a.libRev)
+						a.metaDialogOpen.Set(false)
+						a.showToast("已恢复文件原始信息")
+					}
+				})
+			})
+		})
+
+		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Margin(4, 0, 0, 0)).Children(func() {
+			pillButton(nil, "取消", p.surface, p.text).OnClick(func() { a.metaDialogOpen.Set(false) })
+			pillButton(nil, "保存", p.accent, p.onAccent).Style(s.BorderWidth(0)).OnClick(submit)
 		})
 	})
 }

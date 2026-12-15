@@ -48,6 +48,7 @@ type catalog struct {
 
 type item struct {
 	entry
+	raw      entry
 	id       string
 	artists  []music.Artist
 	album    *album
@@ -98,7 +99,7 @@ func splitArtists(tag string) []string {
 	return names
 }
 
-func buildCatalog(entries []entry) *catalog {
+func buildCatalog(entries []entry, overrides map[string]TrackMeta) *catalog {
 	c := &catalog{
 		byID:       make(map[string]*item, len(entries)),
 		byPath:     make(map[string]*item, len(entries)),
@@ -109,7 +110,17 @@ func buildCatalog(entries []entry) *catalog {
 	slices.SortFunc(sorted, func(a, b entry) int { return cmp.Compare(a.Path, b.Path) })
 
 	for i := range sorted {
-		it := &item{entry: sorted[i], id: makeID("track", sorted[i].Path)}
+		raw := sorted[i]
+		e := raw
+		id := makeID("track", raw.Path)
+		if ov, ok := overrides[id]; ok {
+			if title := strings.TrimSpace(ov.Title); title != "" {
+				e.Title = title
+			}
+			e.Artist = strings.TrimSpace(ov.Artist)
+			e.Album = strings.TrimSpace(ov.Album)
+		}
+		it := &item{entry: e, raw: raw, id: id}
 		if img := it.image(); img != "" {
 			it.imageURL = music.FileURL(img)
 		}

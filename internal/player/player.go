@@ -219,17 +219,41 @@ func (p *Player) CycleRepeat() {
 	p.stateChanged()
 }
 
-func (p *Player) Current() *music.Track          { return p.track }
-func (p *Player) Queue() []music.Track           { return p.queue }
-func (p *Player) Playing() bool                  { return p.playing }
-func (p *Player) Loading() bool                  { return p.loading }
-func (p *Player) Ready() bool                    { return p.out != nil }
-func (p *Player) Err() string                    { return p.err }
-func (p *Player) Shuffle() bool                  { return p.shuffle }
-func (p *Player) Repeat() RepeatMode             { return p.repeat }
-func (p *Player) Lyrics() ([]lyrics.Line, bool)  { return p.lyrics, p.lyricsLoaded }
-func (p *Player) PlayOrder() ([]int, int)        { return p.order, p.at }
-func (p *Player) SeekRev() int                   { return p.posGen }
+func (p *Player) Current() *music.Track         { return p.track }
+func (p *Player) Queue() []music.Track          { return p.queue }
+func (p *Player) Playing() bool                 { return p.playing }
+func (p *Player) Loading() bool                 { return p.loading }
+func (p *Player) Ready() bool                   { return p.out != nil }
+func (p *Player) Err() string                   { return p.err }
+func (p *Player) Shuffle() bool                 { return p.shuffle }
+func (p *Player) Repeat() RepeatMode            { return p.repeat }
+func (p *Player) Lyrics() ([]lyrics.Line, bool) { return p.lyrics, p.lyricsLoaded }
+func (p *Player) PlayOrder() ([]int, int)       { return p.order, p.at }
+func (p *Player) SeekRev() int                  { return p.posGen }
+
+// UpdateTrack refreshes metadata for a track in the current queue and active playback.
+func (p *Player) UpdateTrack(t music.Track) {
+	changed := false
+	for i := range p.queue {
+		if p.queue[i].ID == t.ID {
+			p.queue[i] = t
+			changed = true
+		}
+	}
+	if p.track != nil && p.track.ID == t.ID {
+		updated := t
+		p.track = &updated
+		p.announce(&updated, nil)
+		p.loadCover(p.gen, &updated)
+		changed = true
+	}
+	if changed {
+		if p.Changed != nil {
+			p.Changed()
+		}
+		p.stateChanged()
+	}
+}
 
 func (p *Player) Next() {
 	if len(p.order) == 0 {

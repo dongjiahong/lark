@@ -130,14 +130,14 @@ func (s *Source) scan(ctx context.Context, gen int64, folders []string) {
 	for _, f := range files {
 		old := prev.byPath[f.path]
 		if old != nil {
-			current[f.path] = old.entry
+			current[f.path] = old.raw
 		}
-		if old == nil || old.Size != f.size || old.Mod != f.mod || !coverKept(old.Cover, covers) {
+		if old == nil || old.raw.Size != f.size || old.raw.Mod != f.mod || !coverKept(old.raw.Cover, covers) {
 			fresh = append(fresh, f)
 			continue
 		}
-		if old.Sidecar != f.sidecar {
-			e := old.entry
+		if old.raw.Sidecar != f.sidecar {
+			e := old.raw
 			e.Sidecar = f.sidecar
 			current[f.path] = e
 			sidecarMoved = true
@@ -174,7 +174,10 @@ func (s *Source) scan(ctx context.Context, gen int64, folders []string) {
 // publish makes the entries what's listed, and says so, unless a newer scan has
 // taken over. The last one of a scan ends it.
 func (s *Source) publish(gen int64, entries map[string]entry, last bool) {
-	cat := buildCatalog(slices.Collect(maps.Values(entries)))
+	s.mu.RLock()
+	overrides := maps.Clone(s.lib.Overrides)
+	s.mu.RUnlock()
+	cat := buildCatalog(slices.Collect(maps.Values(entries)), overrides)
 	s.mu.Lock()
 	ok := gen == s.scanGen
 	if ok {
