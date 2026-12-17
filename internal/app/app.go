@@ -236,8 +236,10 @@ type app struct {
 	metaAlbum       *ui.Signal[string]
 	metaHasOverride *ui.Signal[bool]
 
-	searchBox ui.Element
-	quitting  bool
+	searchBox    ui.Element
+	quitting     bool
+	ready        bool
+	pendingFiles []string
 }
 
 func newApp() *app {
@@ -491,7 +493,33 @@ func (a *app) watchPlaybackClock(visible *ui.Signal[bool]) {
 	})
 }
 
+func (a *app) openExternalFiles(paths []string) {
+	if len(paths) == 0 || a.local == nil || a.pl == nil {
+		return
+	}
+	copied := append([]string(nil), paths...)
+	go func() {
+		tracks := make([]music.Track, 0, len(copied))
+		for _, p := range copied {
+			if tr, err := a.local.LoadExternalFile(p); err == nil {
+				tracks = append(tracks, tr)
+			}
+		}
+		a.post(func() {
+			if len(tracks) == 0 {
+				a.showToast("无法打开该音频文件")
+				return
+			}
+			a.pl.PlayQueue(tracks, 0)
+			a.showMain()
+		})
+	}()
+}
+
 func Run() error {
+	cleanupLogs := initLogging()
+	defer cleanupLogs()
+
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(96 << 20)
 	}
@@ -500,6 +528,17 @@ func Run() error {
 	}
 
 	a := newApp()
+	mygo.App.OnOpenFile(func(path string) {
+		if path == "" {
+			return
+		}
+		if !a.ready {
+			a.pendingFiles = append(a.pendingFiles, path)
+			return
+		}
+		a.openExternalFiles([]string{path})
+	})
+
 	mygo.App.WhenReady(func() {
 		a.settings = loadSettings()
 		a.settings.applyAppearance()
@@ -555,7 +594,14 @@ func Run() error {
 		a.initPopover()
 		a.initTray()
 		a.syncDock()
-		a.restoreSession()
+		a.ready = true
+		if len(a.pendingFiles) > 0 {
+			files := a.pendingFiles
+			a.pendingFiles = nil
+			a.openExternalFiles(files)
+		} else {
+			a.restoreSession()
+		}
 		if len(a.local.Folders()) > 0 {
 			a.local.Rescan()
 		}

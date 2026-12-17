@@ -4,6 +4,7 @@ package player
 
 import (
 	"errors"
+	"runtime"
 	"sync"
 	"time"
 	"unsafe"
@@ -19,20 +20,20 @@ var (
 	objcPoolPush func() uintptr
 	objcPoolPop  func(uintptr)
 
-	selStringWithUTF8    objc.SEL
-	selFileURLWithPath   objc.SEL
-	selAlloc             objc.SEL
-	selInitWithURL       objc.SEL
-	selPrepareToPlay     objc.SEL
-	selPlay              objc.SEL
-	selPause             objc.SEL
-	selStop              objc.SEL
-	selRelease           objc.SEL
-	selIsPlaying         objc.SEL
-	selDuration          objc.SEL
-	selCurrentTime       objc.SEL
-	selSetCurrentTime    objc.SEL
-	selSetVolume         objc.SEL
+	selStringWithUTF8  objc.SEL
+	selFileURLWithPath objc.SEL
+	selAlloc           objc.SEL
+	selInitWithURL     objc.SEL
+	selPrepareToPlay   objc.SEL
+	selPlay            objc.SEL
+	selPause           objc.SEL
+	selStop            objc.SEL
+	selRelease         objc.SEL
+	selIsPlaying       objc.SEL
+	selDuration        objc.SEL
+	selCurrentTime     objc.SEL
+	selSetCurrentTime  objc.SEL
+	selSetVolume       objc.SEL
 )
 
 func loadAVFoundation() error {
@@ -81,33 +82,51 @@ type avAudioOut struct {
 	endGen   int
 }
 
+// withAutoreleasePool pins the goroutine to its OS thread while an Objective-C
+// autorelease pool is active. Push/Pop touch pthread-local storage, so letting
+// the Go scheduler migrate the goroutine between them causes SIGSEGV on Pop.
+func withAutoreleasePool(fn func()) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	pool := objcPoolPush()
+	defer objcPoolPop(pool)
+	fn()
+}
+
 func openNativePlayer(path string) (audioOut, error) {
 	if err := loadAVFoundation(); err != nil {
 		return nil, err
 	}
-	pool := objcPoolPush()
-	defer objcPoolPop(pool)
-
-	nsPath := objc.ID(objc.GetClass("NSString")).Send(selStringWithUTF8, path)
-	if nsPath == 0 {
-		return nil, errors.New("avplayer: failed to create NSString")
-	}
-	nsURL := objc.ID(objc.GetClass("NSURL")).Send(selFileURLWithPath, nsPath)
-	if nsURL == 0 {
-		return nil, errors.New("avplayer: failed to create NSURL")
-	}
-	alloc := objc.ID(objc.GetClass("AVAudioPlayer")).Send(selAlloc)
-	var nsErr objc.ID
-	pl := alloc.Send(selInitWithURL, nsURL, unsafe.Pointer(&nsErr))
-	if pl == 0 {
-		return nil, errors.New("avplayer: format not supported natively")
-	}
-	pl.Send(selPrepareToPlay)
-	durSec := objc.Send[float64](pl, selDuration)
-	return &avAudioOut{
-		pl:  pl,
-		dur: time.Duration(durSec * float64(time.Second)),
-	}, nil
+	var (
+		out audioOut
+		err error
+	)
+	withAutoreleasePool(func() {
+		nsPath := objc.ID(objc.GetClass("NSString")).Send(selStringWithUTF8, path)
+		if nsPath == 0 {
+			err = errors.New("avplayer: failed to create NSString")
+			return
+		}
+		nsURL := objc.ID(objc.GetClass("NSURL")).Send(selFileURLWithPath, nsPath)
+		if nsURL == 0 {
+			err = errors.New("avplayer: failed to create NSURL")
+			return
+		}
+		alloc := objc.ID(objc.GetClass("AVAudioPlayer")).Send(selAlloc)
+		var nsErr objc.ID
+		pl := alloc.Send(selInitWithURL, nsURL, unsafe.Pointer(&nsErr))
+		if pl == 0 {
+			err = errors.New("avplayer: format not supported natively")
+			return
+		}
+		pl.Send(selPrepareToPlay)
+		durSec := objc.Send[float64](pl, selDuration)
+		out = &avAudioOut{
+			pl:  pl,
+			dur: time.Duration(durSec * float64(time.Second)),
+		}
+	})
+	return out, err
 }
 
 func (a *avAudioOut) Play() {
@@ -208,10 +227,10 @@ func (a *avAudioOut) Close() {
 	a.mu.Unlock()
 
 	if pl != 0 {
-		pool := objcPoolPush()
-		pl.Send(selStop)
-		pl.Send(selRelease)
-		objcPoolPop(pool)
+		withAutoreleasePool(func() {
+			pl.Send(selStop)
+			pl.Send(selRelease)
+		})
 	}
 }
 

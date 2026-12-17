@@ -31,6 +31,7 @@ type Source struct {
 
 	mu         sync.RWMutex
 	lib        library
+	external   map[string]*item
 	onChange   func()
 	scanning   bool
 	scanGen    int64
@@ -43,7 +44,7 @@ type Source struct {
 }
 
 func New(dataDir string) *Source {
-	s := &Source{dir: dataDir}
+	s := &Source{dir: dataDir, external: map[string]*item{}}
 	if b, err := os.ReadFile(s.libraryPath()); err == nil {
 		if err := json.Unmarshal(b, &s.lib); err != nil {
 			log.Printf("local: reading library: %v", err)
@@ -312,9 +313,56 @@ func (s *Source) RemoveFromPlaylist(id string, trackIDs ...string) error {
 
 var lrcTime = regexp.MustCompile(`\[\d+:\d{2}`)
 
+func (s *Source) lookup(id string) (*item, bool) {
+	if it, ok := s.cat.Load().byID[id]; ok {
+		return it, true
+	}
+	s.mu.RLock()
+	it, ok := s.external[id]
+	s.mu.RUnlock()
+	return it, ok
+}
+
+// LoadExternalFile resolves an audio file opened from Finder/OS into a playable
+// track, reusing the library entry when present or registering an ad-hoc entry.
+func (s *Source) LoadExternalFile(path string) (music.Track, error) {
+	abs := cleanPath(path)
+	if it, ok := s.cat.Load().byPath[abs]; ok {
+		return it.public(), nil
+	}
+	info, err := os.Stat(abs)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return music.Track{}, music.ErrUnavailable
+	}
+	switch strings.ToLower(filepath.Ext(abs)) {
+	case ".mp3", ".flac", ".ogg", ".wav", ".m4a", ".aac":
+	default:
+		return music.Track{}, music.ErrUnavailable
+	}
+	e, ok := s.readFile(found{path: abs, size: info.Size(), mod: info.ModTime().UnixNano()})
+	if !ok {
+		return music.Track{}, music.ErrUnavailable
+	}
+	s.mu.RLock()
+	overrides := maps.Clone(s.lib.Overrides)
+	s.mu.RUnlock()
+	cat := buildCatalog([]entry{e}, overrides)
+	if len(cat.items) == 0 {
+		return music.Track{}, music.ErrUnavailable
+	}
+	it := cat.items[0]
+	s.mu.Lock()
+	if s.external == nil {
+		s.external = map[string]*item{}
+	}
+	s.external[it.id] = it
+	s.mu.Unlock()
+	return it.public(), nil
+}
+
 // Lyrics reads a sidecar .lrc beside the audio file, or timed lyrics in its tags.
 func (s *Source) Lyrics(id string) (*music.Lyrics, error) {
-	it, ok := s.cat.Load().byID[id]
+	it, ok := s.lookup(id)
 	if !ok {
 		return nil, music.ErrUnavailable
 	}
@@ -341,7 +389,7 @@ func (s *Source) Lyrics(id string) (*music.Lyrics, error) {
 
 // Stream opens metadata for playing a local track from disk.
 func (s *Source) Stream(id string) (*music.Stream, error) {
-	it, ok := s.cat.Load().byID[id]
+	it, ok := s.lookup(id)
 	if !ok {
 		return nil, music.ErrUnavailable
 	}
@@ -377,7 +425,7 @@ func ParseFilenameMeta(path string) TrackMeta {
 }
 
 func (s *Source) Track(id string) (music.Track, bool) {
-	it, ok := s.cat.Load().byID[id]
+	it, ok := s.lookup(id)
 	if !ok {
 		return music.Track{}, false
 	}

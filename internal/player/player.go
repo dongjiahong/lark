@@ -85,19 +85,20 @@ type Player struct {
 func New(post func(func()), src *local.Source) *Player {
 	p := &Player{post: post, Source: src, at: -1, volume: 0.8, gain: 1}
 	mygo.NowPlaying.OnCommand(func(cmd mygo.MediaCommand, pos time.Duration) {
-		switch cmd {
-		case mygo.MediaPlay, mygo.MediaPause:
-			if (cmd == mygo.MediaPlay) != p.playing {
-				p.TogglePlay()
+		p.post(func() {
+			switch cmd {
+			case mygo.MediaPlay, mygo.MediaPause:
+				if (cmd == mygo.MediaPlay) != p.playing {
+					p.TogglePlay()
+				}
+			case mygo.MediaNext:
+				p.Next()
+			case mygo.MediaPrevious:
+				p.Prev()
+			case mygo.MediaSeek:
+				p.Seek(pos)
 			}
-		case mygo.MediaNext:
-			p.Next()
-		case mygo.MediaPrevious:
-			p.Prev()
-		case mygo.MediaSeek:
-			p.Seek(pos)
-		}
-		p.post(func() {})
+		})
 	})
 	return p
 }
